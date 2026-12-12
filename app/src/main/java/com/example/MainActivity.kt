@@ -160,19 +160,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        configureAppCheck(this, intent)
+        try {
+            configureAppCheck(this, intent)
+        } catch (_: Throwable) {
+            // Non-critical startup SDK guard
+        }
         enableEdgeToEdge()
-        NotificationTopicManager.ensureChannel(applicationContext)
-        extractDeepLink(intent)
+        try {
+            NotificationTopicManager.ensureChannel(applicationContext)
+        } catch (_: Throwable) {
+            // Non-critical notification channel guard
+        }
+        try {
+            extractDeepLink(intent)
+        } catch (_: Throwable) {
+            // Non-critical deep-link guard
+        }
 
         val localPrefs = LocalPreferencesStore(applicationContext)
         localPrefsStore = localPrefs
         val localAdminCms = LocalAdminCmsStore(applicationContext)
-        val firebaseReady = FirebaseBootstrap.isFirebaseReady(applicationContext)
-        val databaseId = getString(R.string.firestore_database_id)
-        val firestore = if (firebaseReady) {
-            runCatching { FirebaseFirestore.getInstance(databaseId) }.getOrNull()
-        } else {
+        val firestore = try {
+            val firebaseReady = FirebaseBootstrap.isFirebaseReady(applicationContext)
+            val databaseId = getString(R.string.firestore_database_id)
+            if (firebaseReady) {
+                FirebaseFirestore.getInstance(databaseId)
+            } else {
+                null
+            }
+        } catch (_: Throwable) {
             null
         }
         val repository = SanFlixRepository(firestore)

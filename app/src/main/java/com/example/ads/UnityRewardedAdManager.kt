@@ -103,12 +103,18 @@ object UnityRewardedAdManager {
         val testMode = !config.enableRealAds || !hasRealGameId
         val key = "$effectiveGameId|$effectiveRewarded|$effectiveInterstitial|$testMode"
 
-        if (lastInitializedKey == key && UnityAds.isInitialized) {
+        val alreadyInitialized = try {
+            UnityAds.isInitialized
+        } catch (_: Throwable) {
+            false
+        }
+
+        if (lastInitializedKey == key && alreadyInitialized) {
             return
         }
 
         _status.value = UnityAdsUiStatus(
-            initialized = UnityAds.isInitialized,
+            initialized = alreadyInitialized,
             testMode = testMode,
             activeGameId = effectiveGameId,
             rewardedPlacementId = effectiveRewarded,
@@ -154,11 +160,11 @@ object UnityRewardedAdManager {
                     }
                 }
             )
-        } catch (e: Exception) {
-            Log.w(TAG, "Unity Ads init exception: ${e.message}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "Unity Ads init throwable: ${t.message}")
             _status.value = _status.value.copy(
                 initialized = false,
-                statusMessage = "Unity Ads standby: ${e.message ?: "SDK unavailable"}"
+                statusMessage = "Unity Ads standby: ${t.message ?: "SDK unavailable"}"
             )
         }
     }

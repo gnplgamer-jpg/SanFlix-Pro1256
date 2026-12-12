@@ -1,48 +1,12 @@
 # SanFlix-Pro Release ProGuard / R8 Rules
-# Keeps app data models, Firebase/Firestore reflection, Google Sign-In,
-# Media3/ExoPlayer + Jellyfin FFmpeg, Unity Ads, and Serialization/Gson safe
-# while letting R8 strip unused SDK/library code for minimum APK size.
+# Complete keep rules preventing R8 black-screen startup crashes while keeping APK size small.
 
-# Keep all app data, model, TMDB, AI, auth, player & notification classes
--keep class com.example.data.model.** { *; }
--keep class com.example.data.tmdb.** { *; }
--keep class com.example.data.local.** { *; }
--keep class com.example.notifications.** { *; }
--keep class com.example.ai.** { *; }
--keep class com.example.auth.** { *; }
--keep class com.example.player.** { *; }
+# Preserve annotations, generics, inner classes, and readable stack traces
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,SourceFile,LineNumberTable
 
-# Keep @Keep annotated classes and members (used on all Firestore models)
--keep @androidx.annotation.Keep class * { *; }
--keepclassmembers class * {
-    @androidx.annotation.Keep *;
-}
--keep @com.google.android.gms.common.annotation.KeepName class * { *; }
-
-# Keep Firebase Auth, Firestore, Messaging, AI Logic, App Check & initialization entry points
-# (Firebase AARs also bundle their own consumer ProGuard rules)
--keep class com.google.firebase.provider.FirebaseInitProvider { *; }
--keep class com.google.firebase.FirebaseApp { *; }
--keep class com.google.firebase.FirebaseOptions { *; }
--keep class com.google.firebase.FirebaseOptions$Builder { *; }
--keep class com.google.firebase.FirebaseCommonRegistrar { *; }
--keep class com.google.firebase.components.** { *; }
--keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
--keep class com.google.android.gms.common.internal.StringResourceValueReader { *; }
--keep class com.google.firebase.firestore.IgnoreExtraProperties
--keep class com.google.firebase.firestore.DocumentId
--keep class com.google.firebase.firestore.PropertyName
--keep class com.google.firebase.appcheck.** { *; }
--dontwarn com.google.firebase.**
-
-# Keep Google Sign-In, Credential Manager & Google Identity
--keep class androidx.credentials.** { *; }
--keep class com.google.android.libraries.identity.googleid.** { *; }
--dontwarn androidx.credentials.**
--dontwarn com.google.android.libraries.identity.googleid.**
-
-# Keep Kotlinx Serialization models & generated serializers
--keepattributes *Annotation*, InnerClasses, Signature, EnclosingMethod
+# Keep all app classes, models, Compose screens, and serializers
+-keep class com.example.** { *; }
+-keepclassmembers class com.example.** { *; }
 -keep,includedescriptorclasses class com.example.**$$serializer { *; }
 -keepclassmembers class com.example.** {
     *** Companion;
@@ -50,25 +14,60 @@
 -keepclasseswithmembers class com.example.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep class kotlinx.serialization.** { *; }
--dontwarn kotlinx.serialization.**
+-keepclassmembers class * {
+    @kotlinx.serialization.Serializable <fields>;
+}
 
-# Keep Gson models & type adapters if used by transitive SDKs
+# Keep @Keep annotated classes and members
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * {
+    @androidx.annotation.Keep *;
+}
+-keep @com.google.android.gms.common.annotation.KeepName class * { *; }
+
+# Keep Gson models, TypeTokens, and @SerializedName fields
 -keep class com.google.gson.** { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
 -dontwarn com.google.gson.**
 
-# Keep Application class & Coil ImageLoaderFactory
--keep class com.example.SanFlixApplication { *; }
--keep class * implements coil.ImageLoaderFactory { *; }
+# Keep Kotlinx Serialization & Coroutines MainDispatcherFactory / ExceptionHandler
+-keep class kotlinx.serialization.** { *; }
+-dontwarn kotlinx.serialization.**
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler
+-keep class kotlinx.coroutines.android.** { *; }
 
-# Keep Media3 / ExoPlayer decoders, load control & Jellyfin FFmpeg JNI audio renderer
+# Keep Firebase, App Check, reCAPTCHA, Play Services, Google Sign-In & Credentials
+-keep class com.google.firebase.** { *; }
+-keep class com.google.android.gms.** { *; }
+-keep class com.google.android.recaptcha.** { *; }
+-keep class androidx.credentials.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+-keep class * implements com.google.firebase.components.ComponentRegistrar { *; }
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+-dontwarn com.google.android.recaptcha.**
+-dontwarn androidx.credentials.**
+-dontwarn com.google.android.libraries.identity.googleid.**
+
+# Keep AndroidX Startup, ProfileInstaller, Room & WorkManager if transitively included
+-keep class androidx.startup.** { *; }
+-keep class androidx.profileinstaller.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.work.** { *; }
+-dontwarn androidx.room.**
+-dontwarn androidx.work.**
+
+# Keep Coil ImageLoaderFactory & disk/memory cache
+-keep class * implements coil.ImageLoaderFactory { *; }
+-keep class coil.** { *; }
+
+# Keep Media3 / ExoPlayer & Jellyfin FFmpeg JNI audio renderer
+-keep class androidx.media3.** { *; }
 -keep class org.jellyfin.media3.ffmpeg.** { *; }
--keep class androidx.media3.exoplayer.video.** { *; }
--keep class androidx.media3.exoplayer.audio.** { *; }
--keep class androidx.media3.exoplayer.DefaultLoadControl { *; }
--keep class androidx.media3.exoplayer.DefaultRenderersFactory { *; }
--keep class androidx.media3.extractor.** { *; }
--keep class androidx.media3.datasource.okhttp.** { *; }
 -dontwarn androidx.media3.**
 -dontwarn org.jellyfin.media3.**
 
@@ -76,6 +75,7 @@
 -keep class com.unity3d.ads.** { *; }
 -keep class com.unity3d.services.** { *; }
 -keep class com.unity3d.scar.** { *; }
+-dontwarn com.unity3d.ads.**
 -dontwarn com.unity3d.**
 
 # Suppress benign warnings from networking / logging transitive dependencies
@@ -84,6 +84,3 @@
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
 -dontwarn java.lang.invoke.**
-
-# Preserve source file & line numbers for readable crash diagnostics
--keepattributes SourceFile,LineNumberTable
