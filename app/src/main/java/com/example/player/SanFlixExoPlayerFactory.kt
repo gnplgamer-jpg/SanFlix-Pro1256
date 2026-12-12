@@ -134,11 +134,13 @@ object SanFlixExoPlayerFactory {
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                if (forMiniPreview) 6_000 else 15_000,
-                if (forMiniPreview) 22_000 else 60_000,
-                1_500,
-                2_500
+                if (forMiniPreview) 5_000 else 12_000,
+                if (forMiniPreview) 15_000 else 40_000,
+                if (forMiniPreview) 800 else 1_000,
+                if (forMiniPreview) 1_500 else 2_000
             )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .setBackBuffer(5_000, false)
             .build()
 
         val builder = ExoPlayer.Builder(appCtx, createRenderersFactory(appCtx))

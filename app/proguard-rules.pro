@@ -57,10 +57,17 @@
 -keep class com.google.gson.** { *; }
 -dontwarn com.google.gson.**
 
-# Keep Media3 / ExoPlayer decoders & Jellyfin FFmpeg JNI audio renderer
+# Keep Application class & Coil ImageLoaderFactory
+-keep class com.example.SanFlixApplication { *; }
+-keep class * implements coil.ImageLoaderFactory { *; }
+
+# Keep Media3 / ExoPlayer decoders, load control & Jellyfin FFmpeg JNI audio renderer
 -keep class org.jellyfin.media3.ffmpeg.** { *; }
 -keep class androidx.media3.exoplayer.video.** { *; }
 -keep class androidx.media3.exoplayer.audio.** { *; }
+-keep class androidx.media3.exoplayer.DefaultLoadControl { *; }
+-keep class androidx.media3.exoplayer.DefaultRenderersFactory { *; }
+-keep class androidx.media3.extractor.** { *; }
 -keep class androidx.media3.datasource.okhttp.** { *; }
 -dontwarn androidx.media3.**
 -dontwarn org.jellyfin.media3.**
