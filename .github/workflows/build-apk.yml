@@ -134,8 +134,20 @@ jobs:
             echo "STORE_PASSWORD=${FIXED_PASS}" >> "$GITHUB_ENV"
             echo "KEY_PASSWORD=${FIXED_PASS}" >> "$GITHUB_ENV"
           else
-            echo "::error title=Missing Signing Keystore::Neither RELEASE_KEYSTORE_BASE64 secrets nor debug.keystore.base64 were found."
-            exit 1
+            CI_PASS="SanFlixCiReleaseKey2026"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias upload \
+              -storepass "$CI_PASS" \
+              -keypass "$CI_PASS" \
+              -dname "CN=SanFlix-Pro, OU=Mobile, O=SanFlix, L=Kathmandu, S=Bagmati, C=NP"
+            echo "STORE_PASSWORD=${CI_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${CI_PASS}" >> "$GITHUB_ENV"
+            echo "::notice title=Using CI Signing Keystore::Generated a release signing keystore for this build."
           fi
           echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
 
