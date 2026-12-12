@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">SanFlix-Pro</string>
+    <string name="ai_enhance_first_free_toast">1st Video Enhancement Free!</string>
+    <string name="ai_enhance_unlock_title">Unlock AI Video Enhancement</string>
+    <string name="ai_enhance_unlock_subtitle">Watch 1 Short Ad to Unlock AI Video Enhancement for 24 Hours</string>
+    <string name="ai_enhance_watch_ad_cta">Watch 1 Short Ad • Unlock 24h Pass</string>
+</resources>

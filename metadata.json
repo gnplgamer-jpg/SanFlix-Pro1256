@@ -1,0 +1,6 @@
+{
+  "name": "SanFlix-Pro",
+  "description": "Family-safe Android streaming app with live dark theme switcher, Media3 ExoPlayer, AI video enhancement, and Firebase dynamic catalog.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

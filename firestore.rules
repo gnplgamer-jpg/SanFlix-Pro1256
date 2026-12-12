@@ -1,0 +1,140 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isSignedIn() &&
+        request.auth.token.email == 'chanelentertainment93@gmail.com' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isValidUserProfile() {
+      return request.resource.data.keys().hasAll(['displayName', 'selectedTheme', 'dataSaverEnabled']) &&
+        request.resource.data.displayName is string &&
+        request.resource.data.displayName.size() <= 100 &&
+        request.resource.data.selectedTheme is string &&
+        request.resource.data.selectedTheme in ['CRIMSON_BLACK', 'MIDNIGHT_CYAN', 'OBSIDIAN_GOLD'] &&
+        request.resource.data.dataSaverEnabled is bool;
+    }
+
+    function isValidMyListEntry() {
+      return request.resource.data.keys().hasAll(['titleId', 'title']) &&
+        request.resource.data.titleId is string &&
+        request.resource.data.titleId.size() > 0 &&
+        request.resource.data.titleId.size() <= 120 &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.title.size() <= 160;
+    }
+
+    function isValidWatchHistoryEntry() {
+      return request.resource.data.keys().hasAll(['titleId', 'title', 'positionMs', 'durationMs']) &&
+        request.resource.data.titleId is string &&
+        request.resource.data.titleId.size() > 0 &&
+        request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
+        request.resource.data.positionMs is int &&
+        request.resource.data.positionMs >= 0 &&
+        request.resource.data.durationMs is int &&
+        request.resource.data.durationMs >= 0;
+    }
+
+    function isValidBrokenLinkReport() {
+      return request.resource.data.keys().hasAll(['contentTitle', 'failedUrl', 'resolved']) &&
+        request.resource.data.contentTitle is string &&
+        request.resource.data.contentTitle.size() > 0 &&
+        request.resource.data.contentTitle.size() <= 200 &&
+        request.resource.data.failedUrl is string &&
+        request.resource.data.failedUrl.size() <= 1000 &&
+        request.resource.data.resolved == false;
+    }
+
+    // Remote Unity Ads & OTA App Update config: readable by app (Guest & Signed-in), strictly Admin-only writes
+    match /admin_config/ads {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /admin_config/app_update {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    match /admin_config/support {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Dynamic family-safe public streaming catalog collections: readable in Guest Mode, strictly Admin-only writes
+    match /movies/{movieId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /web_series/{seriesId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /live_tv/{channelId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /actresses/{actressId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /notifications/{notificationId} {
+      allow get, list: if true;
+      allow create, update, delete: if isAdmin();
+    }
+
+    // User-submitted broken link reports: anyone can submit a valid unresolved report; strictly Admin can review/resolve
+    match /reports/{reportId} {
+      allow create: if isValidBrokenLinkReport();
+      allow get, list, update, delete: if isAdmin();
+    }
+
+    // Owner-isolated user profiles, My List bookmarks, and Watch History (strictly Google Sign-In)
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isOwner(userId) && isValidUserProfile();
+      allow delete: if isOwner(userId);
+
+      match /my_list/{titleId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMyListEntry();
+        allow delete: if isOwner(userId);
+      }
+
+      match /watch_history/{titleId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidWatchHistoryEntry();
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

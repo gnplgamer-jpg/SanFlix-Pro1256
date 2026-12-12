@@ -1,0 +1,226 @@
+{
+  "entities": {
+    "AdminAdsConfig": {
+      "title": "AdminAdsConfig",
+      "description": "Remote Unity Ads configuration controlled by verified admin.",
+      "type": "object",
+      "properties": {
+        "unityGameId": { "type": "string" },
+        "rewardedPlacementId": { "type": "string" },
+        "interstitialPlacementId": { "type": "string" },
+        "enableRealAds": { "type": "boolean" },
+        "enable_real_ads": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enableRealAds"]
+    },
+    "AppUpdateConfig": {
+      "title": "AppUpdateConfig",
+      "description": "Remote In-App OTA latest version info managed by verified admin.",
+      "type": "object",
+      "properties": {
+        "latest_version": { "type": "string" },
+        "version_code": { "type": "integer" },
+        "release_notes": { "type": "string" },
+        "apk_url": { "type": "string" },
+        "download_url": { "type": "string" },
+        "size_label": { "type": "string" },
+        "mandatory": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["latest_version"]
+    },
+    "SupportConfig": {
+      "title": "SupportConfig",
+      "description": "Dynamic WhatsApp Help & Support configuration managed by verified admin.",
+      "type": "object",
+      "properties": {
+        "whatsapp_number": { "type": "string" },
+        "whatsapp_message": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["whatsapp_number"]
+    },
+    "CatalogTitle": {
+      "title": "CatalogTitle",
+      "description": "Family-safe movie or web series entry in Firestore.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "synopsis": { "type": "string" },
+        "language": { "type": "string" },
+        "genres": { "type": "array" },
+        "network": { "type": "string" },
+        "qualityBadge": { "type": "string" },
+        "releaseYear": { "type": "integer" },
+        "durationLabel": { "type": "string" },
+        "rating": { "type": "number" },
+        "maturityRating": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "streamUrl": { "type": "string" },
+        "actressIds": { "type": "array" },
+        "castNames": { "type": "array" },
+        "is_featured": { "type": "boolean" },
+        "topTenCategory": { "type": "string" },
+        "topTenRank": { "type": "integer" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["title", "streamUrl"]
+    },
+    "LiveChannel": {
+      "title": "LiveChannel",
+      "description": "Live TV HLS channel document.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "category": { "type": "string" },
+        "language": { "type": "string" },
+        "currentProgram": { "type": "string" },
+        "viewerCountLabel": { "type": "string" },
+        "accentHex": { "type": "string" },
+        "streamUrl": { "type": "string" },
+        "liveNow": { "type": "boolean" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["name", "streamUrl"]
+    },
+    "ActressProfile": {
+      "title": "ActressProfile",
+      "description": "Featured actress profile for filmography filtering.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "initials": { "type": "string" },
+        "knownFor": { "type": "string" },
+        "ringColorHex": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "published": { "type": "boolean" }
+      },
+      "required": ["name"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Admin broadcast alert for new uploads, Live TV, or app updates.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "targetId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "message", "category"]
+    },
+    "BrokenLinkReport": {
+      "title": "BrokenLinkReport",
+      "description": "User-submitted broken stream link report reviewed and resolved by admin.",
+      "type": "object",
+      "properties": {
+        "contentId": { "type": "string" },
+        "collection": { "type": "string" },
+        "contentTitle": { "type": "string" },
+        "failedUrl": { "type": "string" },
+        "description": { "type": "string" },
+        "resolved": { "type": "boolean" },
+        "updatedUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["contentTitle", "failedUrl", "resolved"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Owner-isolated user profile metadata.",
+      "type": "object",
+      "properties": {
+        "displayName": { "type": "string" },
+        "email": { "type": "string" },
+        "selectedTheme": { "type": "string" },
+        "dataSaverEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["displayName", "selectedTheme", "dataSaverEnabled"]
+    },
+    "MyListEntry": {
+      "title": "MyListEntry",
+      "description": "Owner-isolated user bookmark entry.",
+      "type": "object",
+      "properties": {
+        "titleId": { "type": "string" },
+        "title": { "type": "string" },
+        "language": { "type": "string" },
+        "qualityBadge": { "type": "string" },
+        "posterUrl": { "type": "string" },
+        "addedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleId", "title"]
+    },
+    "WatchHistoryEntry": {
+      "title": "WatchHistoryEntry",
+      "description": "Owner-isolated playback progress entry.",
+      "type": "object",
+      "properties": {
+        "titleId": { "type": "string" },
+        "title": { "type": "string" },
+        "episodeLabel": { "type": "string" },
+        "positionMs": { "type": "integer" },
+        "durationMs": { "type": "integer" },
+        "progressFraction": { "type": "number" },
+        "posterUrl": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["titleId", "title", "positionMs", "durationMs"]
+    }
+  },
+  "firestore": {
+    "admin_config/ads": {
+      "schema": { "$ref": "#/entities/AdminAdsConfig" },
+      "description": "Remote Unity Ads config override."
+    },
+    "admin_config/app_update": {
+      "schema": { "$ref": "#/entities/AppUpdateConfig" },
+      "description": "Remote In-App OTA release details."
+    },
+    "admin_config/support": {
+      "schema": { "$ref": "#/entities/SupportConfig" },
+      "description": "Remote WhatsApp Help & Support contact details."
+    },
+    "movies/{movieId}": {
+      "schema": { "$ref": "#/entities/CatalogTitle" },
+      "description": "Admin-uploaded movies collection."
+    },
+    "web_series/{seriesId}": {
+      "schema": { "$ref": "#/entities/CatalogTitle" },
+      "description": "Admin-uploaded web series collection."
+    },
+    "live_tv/{channelId}": {
+      "schema": { "$ref": "#/entities/LiveChannel" },
+      "description": "Admin-uploaded Live TV channels collection."
+    },
+    "actresses/{actressId}": {
+      "schema": { "$ref": "#/entities/ActressProfile" },
+      "description": "Admin-uploaded trending actresses directory."
+    },
+    "notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AdminNotification" },
+      "description": "Live feed of Admin upload and update alerts."
+    },
+    "reports/{reportId}": {
+      "schema": { "$ref": "#/entities/BrokenLinkReport" },
+      "description": "User-submitted broken stream reports resolved in Admin Studio."
+    },
+    "users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated user profile document."
+    },
+    "users/{userId}/my_list/{titleId}": {
+      "schema": { "$ref": "#/entities/MyListEntry" },
+      "description": "Owner-isolated My List bookmarks."
+    },
+    "users/{userId}/watch_history/{titleId}": {
+      "schema": { "$ref": "#/entities/WatchHistoryEntry" },
+      "description": "Owner-isolated Continue Watching history."
+    }
+  }
+}
