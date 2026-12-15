@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:shrinkMode="safe"
+    tools:keep="@string/default_web_client_id,@string/recaptcha_site_key,@string/firestore_database_id,@string/gcm_defaultSenderId,@string/google_api_key,@string/google_app_id,@string/google_crash_reporting_api_key,@string/google_storage_bucket,@string/project_id,@string/common_google_play_services_unknown_issue,@drawable/ic_*,@drawable/img_*,@mipmap/*" />

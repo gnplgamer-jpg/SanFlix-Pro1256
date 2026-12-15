@@ -1,0 +1,720 @@
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SanFlix-Pro</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&family=Outfit:wght@800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --crimson: #E50914;
+      --crimson-bright: #FF3B47;
+      --crimson-dark: #4A0004;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100dvh;
+      background-color: #000000;
+      color: #FFFFFF;
+      font-family: 'Inter', sans-serif;
+      overflow: hidden;
+      cursor: pointer;
+    }
+
+    /* Deep Studio Vignette & Ambient Core */
+    .studio-vignette {
+      background: radial-gradient(
+        circle at 50% 44%,
+        rgba(229, 9, 20, 0.22) 0%,
+        rgba(90, 0, 6, 0.08) 38%,
+        rgba(0, 0, 0, 0.96) 76%
+      );
+      opacity: 0;
+      animation: vignetteIn 1.4s ease-out forwards 0.2s;
+    }
+
+    @keyframes vignetteIn {
+      0% { opacity: 0; transform: scale(0.85); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+
+    /* 1. Optical Anamorphic Horizontal Lens Flare Streak */
+    .anamorphic-flare-wrap {
+      position: fixed;
+      top: 44%;
+      left: 50%;
+      width: 160vw;
+      height: 120px;
+      transform: translate(-50%, -50%);
+      pointer-events: none;
+      z-index: 5;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .flare-outer-glow {
+      position: absolute;
+      width: 100%;
+      height: 26px;
+      background: radial-gradient(
+        ellipse at center,
+        rgba(255, 70, 82, 0.65) 0%,
+        rgba(229, 9, 20, 0.35) 35%,
+        rgba(180, 0, 12, 0.08) 65%,
+        transparent 85%
+      );
+      filter: blur(8px);
+      opacity: 0;
+      transform: scaleX(0.05);
+      animation: anamorphicSlice 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.08s;
+    }
+
+    .flare-razor-core {
+      position: absolute;
+      width: 92%;
+      height: 2px;
+      background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgba(229, 9, 20, 0.2) 15%,
+        rgba(255, 180, 185, 0.9) 45%,
+        #FFFFFF 50%,
+        rgba(255, 180, 185, 0.9) 55%,
+        rgba(229, 9, 20, 0.2) 85%,
+        transparent 100%
+      );
+      box-shadow: 0 0 18px 2px rgba(255, 59, 71, 0.85);
+      opacity: 0;
+      transform: scaleX(0.02);
+      animation: anamorphicRazor 1.35s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.08s;
+    }
+
+    @keyframes anamorphicSlice {
+      0% { opacity: 0; transform: scaleX(0.04) scaleY(2.2); }
+      28% { opacity: 1; transform: scaleX(1.08) scaleY(1); }
+      65% { opacity: 0.72; transform: scaleX(0.95) scaleY(0.85); }
+      100% { opacity: 0.16; transform: scaleX(0.65) scaleY(0.6); }
+    }
+
+    @keyframes anamorphicRazor {
+      0% { opacity: 0; transform: scaleX(0.02); }
+      25% { opacity: 1; transform: scaleX(1.12); }
+      55% { opacity: 0.85; transform: scaleX(0.8); }
+      100% { opacity: 0; transform: scaleX(0.2); }
+    }
+
+    /* 2. Optical Focus Pull + Chromatic Aberration Snap */
+    .optical-logo-stage {
+      perspective: 900px;
+      opacity: 0;
+      transform: scale(1.32);
+      filter: blur(18px) brightness(1.8);
+      animation:
+        focusPullSnap 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.16s,
+        subtle3DBreath 5.5s ease-in-out infinite 1.2s;
+    }
+
+    @keyframes focusPullSnap {
+      0% {
+        opacity: 0;
+        transform: scale(1.32);
+        filter: blur(18px) brightness(1.8);
+      }
+      45% {
+        opacity: 0.92;
+        transform: scale(1.04);
+        filter: blur(4px) brightness(1.25);
+      }
+      72% {
+        opacity: 1;
+        transform: scale(0.985);
+        filter: blur(0px) brightness(1.08);
+      }
+      100% {
+        opacity: 1;
+        transform: scale(1);
+        filter: blur(0px) brightness(1);
+      }
+    }
+
+    /* 3D Gentle Parallax Tilt Breath */
+    @keyframes subtle3DBreath {
+      0%, 100% { transform: rotateX(0deg) rotateY(0deg) scale(1); }
+      25% { transform: rotateX(3deg) rotateY(-4deg) scale(1.015); }
+      50% { transform: rotateX(-2deg) rotateY(3deg) scale(1.02); }
+      75% { transform: rotateX(2deg) rotateY(4deg) scale(1.01); }
+    }
+
+    /* RGB Chromatic Aberration Ghost Layers (Snap together on focus) */
+    .chroma-cyan {
+      opacity: 0;
+      mix-blend-mode: screen;
+      animation: chromaSplitLeft 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.16s;
+    }
+
+    .chroma-red {
+      opacity: 0;
+      mix-blend-mode: screen;
+      animation: chromaSplitRight 0.88s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.16s;
+    }
+
+    @keyframes chromaSplitLeft {
+      0% { opacity: 0.85; transform: translate(-14px, 4px) scale(1.06); }
+      55% { opacity: 0.55; transform: translate(-4px, 1px) scale(1.01); }
+      100% { opacity: 0; transform: translate(0px, 0px) scale(1); }
+    }
+
+    @keyframes chromaSplitRight {
+      0% { opacity: 0.85; transform: translate(14px, -4px) scale(1.06); }
+      55% { opacity: 0.55; transform: translate(4px, -1px) scale(1.01); }
+      100% { opacity: 0; transform: translate(0px, 0px) scale(1); }
+    }
+
+    /* 3. Continuous Silky Specular Rim-Light Sweep */
+    .liquid-glint {
+      transform: translateX(-180%) skewX(-24deg);
+      opacity: 0;
+      animation: liquidSweep 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards 0.92s;
+    }
+
+    @keyframes liquidSweep {
+      0% { transform: translateX(-180%) skewX(-24deg); opacity: 0; }
+      20% { opacity: 0.95; }
+      80% { opacity: 0.95; }
+      100% { transform: translateX(250%) skewX(-24deg); opacity: 0; }
+    }
+
+    /* Traveling Rim Highlight along Squircle Border */
+    .rim-orbit {
+      stroke-dasharray: 160 660;
+      stroke-dashoffset: 820;
+      opacity: 0;
+      animation: rimOrbitLoop 3.2s linear infinite 0.85s;
+    }
+
+    @keyframes rimOrbitLoop {
+      0% { stroke-dashoffset: 820; opacity: 0; }
+      12% { opacity: 1; }
+      88% { opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0; }
+    }
+
+    /* 4. Kinetic Expanding Typography */
+    .wordmark-kinetic {
+      font-family: 'Outfit', sans-serif;
+      opacity: 0;
+      letter-spacing: -0.08em;
+      filter: blur(8px);
+      transform: translateY(10px) scale(0.95);
+      background: linear-gradient(180deg, #FFFFFF 0%, #F4F4F7 55%, #9E9EA9 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      animation: kineticExpand 0.85s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.88s;
+    }
+
+    @keyframes kineticExpand {
+      0% {
+        opacity: 0;
+        letter-spacing: -0.08em;
+        filter: blur(8px);
+        transform: translateY(10px) scale(0.95);
+      }
+      100% {
+        opacity: 1;
+        letter-spacing: 0.16em;
+        filter: blur(0px);
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .pro-pill {
+      opacity: 0;
+      transform: scale(0.7) translateX(-10px);
+      filter: blur(4px);
+      animation: proPillSnap 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards 1.15s;
+    }
+
+    @keyframes proPillSnap {
+      0% { opacity: 0; transform: scale(0.7) translateX(-10px); filter: blur(4px); }
+      75% { opacity: 1; transform: scale(1.05) translateX(0); filter: blur(0); }
+      100% { opacity: 1; transform: scale(1) translateX(0); filter: blur(0); }
+    }
+
+    .sub-caption {
+      opacity: 0;
+      letter-spacing: 0.52em;
+      transform: translateY(5px);
+      animation: captionSettle 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards 1.28s;
+    }
+
+    @keyframes captionSettle {
+      0% { opacity: 0; letter-spacing: 0.52em; transform: translateY(5px); }
+      100% { opacity: 0.65; letter-spacing: 0.34em; transform: translateY(0); }
+    }
+
+    /* Tapered Bottom Laser Progress Indicator */
+    .laser-progress-fill {
+      width: 0%;
+      animation: laserProgressRun 2.4s cubic-bezier(0.32, 0, 0.18, 1) forwards 0.15s;
+    }
+
+    @keyframes laserProgressRun {
+      0% { width: 0%; }
+      100% { width: 100%; }
+    }
+  </style>
+</head>
+<body id="splash-root" class="bg-black flex flex-col items-center justify-center relative">
+
+  <!-- Studio Ambient Vignette -->
+  <div class="studio-vignette fixed inset-0 pointer-events-none z-0"></div>
+
+  <!-- Depth-of-Field Micro-Bokeh & Liquid Ripple Canvas -->
+  <canvas id="fx-canvas" class="fixed inset-0 pointer-events-none z-[1]"></canvas>
+
+  <!-- 1. Anamorphic Horizontal Lens Flare -->
+  <div class="anamorphic-flare-wrap" aria-hidden="true">
+    <div class="flare-outer-glow"></div>
+    <div class="flare-razor-core"></div>
+  </div>
+
+  <!-- Main Stage -->
+  <main class="relative z-10 flex flex-col items-center justify-center px-6">
+
+    <!-- 2. Optical Focus-Pull 3D Metallic Logo Container -->
+    <div class="optical-logo-stage relative w-36 h-36 sm:w-44 sm:h-44 rounded-[36px] sm:rounded-[42px] overflow-hidden flex items-center justify-center"
+         style="box-shadow: 0 30px 75px -12px rgba(0, 0, 0, 1), 0 0 60px -8px rgba(229, 9, 20, 0.48);">
+
+      <!-- Chromatic Aberration Left Ghost (Cyan/Magenta Fringe) -->
+      <svg viewBox="0 0 240 240" class="chroma-cyan absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <rect x="8" y="8" width="224" height="224" rx="49" fill="none" stroke="#00F0FF" stroke-width="4" />
+        <path d="M 188 43 C 150 40, 90 39, 64 55 C 40 70, 42 105, 74 118 C 86 123, 97 126, 104 128 C 80 113, 76 86, 100 76 C 124 66, 160 70, 176 66 C 184 63, 190 53, 188 43 Z" fill="#00F0FF" />
+        <path d="M 52 196 C 90 198, 150 200, 176 183 C 200 167, 199 131, 166 117 C 152 111, 140 108, 132 106 C 158 121, 163 150, 138 161 C 114 172, 78 167, 62 172 C 54 175, 49 186, 52 196 Z" fill="#00F0FF" />
+        <path d="M 102 89 C 102 85.2, 106.5 83, 109.8 85 L 154 113.2 C 157.2 115.2, 157.2 119.8, 154 121.8 L 109.8 150 C 106.5 152, 102 149.8, 102 146 Z" fill="#00F0FF" />
+      </svg>
+
+      <!-- Chromatic Aberration Right Ghost (Hot Crimson Fringe) -->
+      <svg viewBox="0 0 240 240" class="chroma-red absolute inset-0 w-full h-full pointer-events-none" aria-hidden="true">
+        <rect x="8" y="8" width="224" height="224" rx="49" fill="none" stroke="#FF1E2D" stroke-width="4" />
+        <path d="M 188 43 C 150 40, 90 39, 64 55 C 40 70, 42 105, 74 118 C 86 123, 97 126, 104 128 C 80 113, 76 86, 100 76 C 124 66, 160 70, 176 66 C 184 63, 190 53, 188 43 Z" fill="#FF1E2D" />
+        <path d="M 52 196 C 90 198, 150 200, 176 183 C 200 167, 199 131, 166 117 C 152 111, 140 108, 132 106 C 158 121, 163 150, 138 161 C 114 172, 78 167, 62 172 C 54 175, 49 186, 52 196 Z" fill="#FF1E2D" />
+        <path d="M 102 89 C 102 85.2, 106.5 83, 109.8 85 L 154 113.2 C 157.2 115.2, 157.2 119.8, 154 121.8 L 109.8 150 C 106.5 152, 102 149.8, 102 146 Z" fill="#FF1E2D" />
+      </svg>
+
+      <!-- Primary Razor-Sharp 3D Metallic SanFlix-Pro Logo -->
+      <svg viewBox="0 0 240 240" class="relative z-10 w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="SanFlix-Pro">
+        <defs>
+          <!-- Metallic Chrome-Crimson Squircle Frame -->
+          <linearGradient id="frameMetalGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="15%" stop-color="#FF4754" />
+            <stop offset="50%" stop-color="#7A0007" />
+            <stop offset="80%" stop-color="#E50914" />
+            <stop offset="94%" stop-color="#FFB3B8" />
+            <stop offset="100%" stop-color="#360003" />
+          </linearGradient>
+
+          <!-- Traveling Specular Rim Highlight -->
+          <linearGradient id="rimHighlightGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="rgba(255,255,255,0)" />
+            <stop offset="50%" stop-color="#FFFFFF" />
+            <stop offset="100%" stop-color="rgba(255,255,255,0)" />
+          </linearGradient>
+
+          <!-- Liquid Glass Top Sheen -->
+          <linearGradient id="glassReflection" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="rgba(255, 255, 255, 0.14)" />
+            <stop offset="45%" stop-color="rgba(255, 255, 255, 0.02)" />
+            <stop offset="100%" stop-color="rgba(0, 0, 0, 0)" />
+          </linearGradient>
+
+          <!-- Upper 3D Metallic "S" Ribbon -->
+          <linearGradient id="sRibbonTop" x1="12%" y1="8%" x2="88%" y2="62%">
+            <stop offset="0%" stop-color="#380003" />
+            <stop offset="22%" stop-color="#8A0008" />
+            <stop offset="46%" stop-color="#E50914" />
+            <stop offset="58%" stop-color="#FF969D" />
+            <stop offset="72%" stop-color="#E50914" />
+            <stop offset="100%" stop-color="#420004" />
+          </linearGradient>
+
+          <!-- Extruded Depth Shadow -->
+          <linearGradient id="ribbonDepth" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#1F0002" />
+            <stop offset="55%" stop-color="#610005" />
+            <stop offset="100%" stop-color="#140001" />
+          </linearGradient>
+
+          <!-- Lower 3D Metallic "S" Ribbon -->
+          <linearGradient id="sRibbonBottom" x1="14%" y1="38%" x2="88%" y2="94%">
+            <stop offset="0%" stop-color="#3D0003" />
+            <stop offset="28%" stop-color="#D40610" />
+            <stop offset="48%" stop-color="#FFA3AA" />
+            <stop offset="65%" stop-color="#E50914" />
+            <stop offset="88%" stop-color="#850007" />
+            <stop offset="100%" stop-color="#330003" />
+          </linearGradient>
+
+          <!-- Central 3D Play Triangle -->
+          <linearGradient id="playTriangleGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#FF8C94" />
+            <stop offset="35%" stop-color="#E50914" />
+            <stop offset="78%" stop-color="#850007" />
+            <stop offset="100%" stop-color="#330003" />
+          </linearGradient>
+
+          <filter id="neonGlow" x="-25%" y="-25%" width="150%" height="150%">
+            <feGaussianBlur stdDeviation="3.8" result="blur" />
+            <feMerge>
+              <feMergeNode in="blur" />
+              <feMergeNode in="SourceGraphic" />
+            </feMerge>
+          </filter>
+
+          <filter id="sculptureShadow" x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity="0.94" />
+            <feDropShadow dx="0" dy="0" stdDeviation="5" flood-color="#E50914" flood-opacity="0.45" />
+          </filter>
+        </defs>
+
+        <!-- Pitch-Black Squircle Base -->
+        <rect x="4" y="4" width="232" height="232" rx="52" fill="#000000" />
+
+        <!-- Subtle Liquid Glass Upper Sheath -->
+        <path d="M 14 56 C 14 32, 32 14, 56 14 L 184 14 C 208 14, 226 32, 226 56 L 226 105 C 165 122, 75 122, 14 105 Z"
+              fill="url(#glassReflection)" />
+
+        <!-- Outer Chrome-Crimson Frame -->
+        <rect x="8" y="8" width="224" height="224" rx="49"
+              fill="none"
+              stroke="url(#frameMetalGrad)"
+              stroke-width="4.5"
+              filter="url(#neonGlow)" />
+
+        <!-- Continuous Specular Rim-Light Pulse -->
+        <rect class="rim-orbit"
+              x="8" y="8" width="224" height="224" rx="49"
+              fill="none"
+              stroke="url(#rimHighlightGrad)"
+              stroke-width="3"
+              stroke-linecap="round"
+              filter="url(#neonGlow)" />
+
+        <!-- 3D Metallic "S" + Central Play Triangle -->
+        <g filter="url(#sculptureShadow)">
+          <!-- Upper Ribbon Extrusion -->
+          <path d="M 188 48 C 150 45, 90 44, 64 60 C 40 75, 42 110, 74 123 C 86 128, 97 131, 104 133 C 80 118, 76 91, 100 81 C 124 71, 160 75, 176 71 C 184 68, 190 58, 188 48 Z"
+                fill="url(#ribbonDepth)" />
+
+          <!-- Upper Ribbon Glossy Face -->
+          <path d="M 188 43 C 150 40, 90 39, 64 55 C 40 70, 42 105, 74 118 C 86 123, 97 126, 104 128 C 80 113, 76 86, 100 76 C 124 66, 160 70, 176 66 C 184 63, 190 53, 188 43 Z"
+                fill="url(#sRibbonTop)" />
+
+          <!-- Upper Ribbon Razor White Edge -->
+          <path d="M 186 44 C 149 41, 91 40, 65 56 C 44 69, 44 99, 71 115"
+                fill="none" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="1.5" stroke-linecap="round" />
+
+          <!-- Lower Ribbon Extrusion -->
+          <path d="M 52 201 C 90 203, 150 205, 176 188 C 200 172, 199 136, 166 122 C 152 116, 140 113, 132 111 C 158 126, 163 155, 138 166 C 114 177, 78 172, 62 177 C 54 180, 49 191, 52 201 Z"
+                fill="url(#ribbonDepth)" />
+
+          <!-- Lower Ribbon Glossy Face -->
+          <path d="M 52 196 C 90 198, 150 200, 176 183 C 200 167, 199 131, 166 117 C 152 111, 140 108, 132 106 C 158 121, 163 150, 138 161 C 114 172, 78 167, 62 172 C 54 175, 49 186, 52 196 Z"
+                fill="url(#sRibbonBottom)" />
+
+          <!-- Lower Ribbon Razor White Edge -->
+          <path d="M 54 195 C 91 197, 149 199, 175 182 C 195 168, 195 138, 169 120"
+                fill="none" stroke="#FFFFFF" stroke-opacity="0.78" stroke-width="1.5" stroke-linecap="round" />
+
+          <!-- Central 3D Play Triangle -->
+          <path d="M 102 89 C 102 85.2, 106.5 83, 109.8 85 L 154 113.2 C 157.2 115.2, 157.2 119.8, 154 121.8 L 109.8 150 C 106.5 152, 102 149.8, 102 146 Z"
+                fill="url(#playTriangleGrad)"
+                stroke="#FFFFFF"
+                stroke-opacity="0.9"
+                stroke-width="1.6"
+                filter="url(#neonGlow)" />
+        </g>
+      </svg>
+
+      <!-- 3. Silky Liquid Specular Glint Sweep -->
+      <div class="liquid-glint absolute -inset-16 z-20 pointer-events-none"
+           style="width: 65%; background: linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.06) 30%, rgba(255,255,255,0.72) 50%, rgba(255,70,82,0.2) 68%, transparent 100%);">
+      </div>
+    </div>
+
+    <!-- 4. Kinetic Expanding Brand Typography -->
+    <div class="mt-8 flex items-center justify-center gap-3">
+      <h1 class="wordmark-kinetic text-3xl sm:text-4xl font-black uppercase">
+        SANFLIX
+      </h1>
+
+      <span class="pro-pill px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-[0.22em] text-white uppercase border border-white/25"
+            style="background: linear-gradient(135deg, #FF3B47 0%, #E50914 52%, #6E0006 100%); box-shadow: 0 0 24px rgba(229, 9, 20, 0.7);">
+        PRO
+      </span>
+    </div>
+
+    <!-- Minimalist Silver Tagline -->
+    <p class="sub-caption mt-2.5 text-[10px] sm:text-[11px] font-semibold uppercase text-neutral-400 pl-[0.34em]">
+      PREMIUM STREAMING
+    </p>
+
+  </main>
+
+  <!-- Sleek Tapered Bottom Laser Progress Indicator -->
+  <div class="fixed bottom-0 left-0 right-0 h-[2px] bg-white/[0.06] z-20">
+    <div class="laser-progress-fill relative h-full"
+         style="background: linear-gradient(90deg, transparent 0%, #7A0007 25%, #E50914 75%, #FF4D5A 94%, #FFFFFF 100%); box-shadow: 0 0 14px rgba(229, 9, 20, 0.95);">
+      <span class="absolute right-0 top-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-white"
+            style="box-shadow: 0 0 10px 3px #FFFFFF, 0 0 18px 6px #E50914;">
+      </span>
+    </div>
+  </div>
+
+  <script>
+    // Depth-of-Field Micro-Bokeh Orbs & Liquid Ripple Shockwave Engine
+    const canvas = document.getElementById('fx-canvas');
+    const ctx = canvas.getContext('2d');
+
+    let bokehOrbs = [];
+    let ripples = [];
+    let rippleTimeout = null;
+
+    function resizeCanvas() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+
+    function initBokehOrbs() {
+      bokehOrbs = [];
+      const orbCount = Math.min(26, Math.floor((window.innerWidth * window.innerHeight) / 36000));
+      for (let i = 0; i < orbCount; i++) {
+        const depth = Math.random(); // 0 = far/small/sharp, 1 = close/large/soft bokeh
+        bokehOrbs.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          radius: 1.5 + depth * 9.5,
+          vx: (Math.random() - 0.5) * (0.15 + depth * 0.25),
+          vy: -(0.12 + depth * 0.28),
+          alpha: (1 - depth * 0.65) * (0.14 + Math.random() * 0.16),
+          isHot: Math.random() > 0.68
+        });
+      }
+    }
+
+    function triggerLiquidRipple() {
+      const cx = canvas.width / 2;
+      const cy = canvas.height * 0.44;
+      ripples.push({
+        x: cx,
+        y: cy,
+        radius: 58,
+        maxRadius: Math.max(canvas.width, canvas.height) * 0.52,
+        alpha: 0.72,
+        lineWidth: 2.6
+      });
+      // Secondary trailing echo wave
+      setTimeout(() => {
+        ripples.push({
+          x: cx,
+          y: cy,
+          radius: 54,
+          maxRadius: Math.max(canvas.width, canvas.height) * 0.42,
+          alpha: 0.42,
+          lineWidth: 1.4
+        });
+      }, 140);
+    }
+
+    function renderCanvasFX() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // 1. Render Depth-of-Field Bokeh Orbs
+      for (const orb of bokehOrbs) {
+        orb.x += orb.vx;
+        orb.y += orb.vy;
+
+        if (orb.y < -20) {
+          orb.y = canvas.height + 20;
+          orb.x = Math.random() * canvas.width;
+        }
+        if (orb.x < -20) orb.x = canvas.width + 20;
+        if (orb.x > canvas.width + 20) orb.x = -20;
+
+        const grad = ctx.createRadialGradient(orb.x, orb.y, 0, orb.x, orb.y, orb.radius);
+        if (orb.isHot) {
+          grad.addColorStop(0, `rgba(255, 130, 140, ${orb.alpha})`);
+          grad.addColorStop(0.55, `rgba(229, 9, 20, ${orb.alpha * 0.55})`);
+          grad.addColorStop(1, 'rgba(229, 9, 20, 0)');
+        } else {
+          grad.addColorStop(0, `rgba(229, 9, 20, ${orb.alpha})`);
+          grad.addColorStop(0.6, `rgba(140, 0, 10, ${orb.alpha * 0.45})`);
+          grad.addColorStop(1, 'rgba(140, 0, 10, 0)');
+        }
+
+        ctx.beginPath();
+        ctx.arc(orb.x, orb.y, orb.radius, 0, Math.PI * 2);
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // 2. Render Expanding Liquid Ripple Waves
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.radius += (r.maxRadius - r.radius) * 0.055 + 2.2;
+        r.alpha *= 0.945;
+        r.lineWidth *= 0.985;
+
+        if (r.alpha <= 0.01) {
+          ripples.splice(i, 1);
+          continue;
+        }
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255, 59, 71, ${r.alpha})`;
+        ctx.lineWidth = r.lineWidth;
+        ctx.shadowColor = 'rgba(229, 9, 20, 0.9)';
+        ctx.shadowBlur = 18;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      requestAnimationFrame(renderCanvasFX);
+    }
+
+    // 5. Synthesized Deep Sub-Bass Cinema Thud + Optical Shimmer (Web Audio API)
+    let audioCtx = null;
+
+    function playOpticalCinemaAudio() {
+      try {
+        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContextClass) return;
+
+        if (!audioCtx) {
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+
+        const now = audioCtx.currentTime;
+
+        // Deep Sub-Bass Cinema Thud on Focus Lock
+        const subOsc = audioCtx.createOscillator();
+        const subGain = audioCtx.createGain();
+        subOsc.type = 'sine';
+        subOsc.frequency.setValueAtTime(135, now + 0.22);
+        subOsc.frequency.exponentialRampToValueAtTime(32, now + 1.35);
+
+        subGain.gain.setValueAtTime(0.0001, now);
+        subGain.gain.setValueAtTime(0.0001, now + 0.22);
+        subGain.gain.linearRampToValueAtTime(0.35, now + 0.28);
+        subGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.75);
+
+        subOsc.connect(subGain);
+        subGain.connect(audioCtx.destination);
+        subOsc.start(now + 0.22);
+        subOsc.stop(now + 1.8);
+
+        // Anamorphic High-Tech Glass Shimmer
+        const shimmerOsc1 = audioCtx.createOscillator();
+        const shimmerOsc2 = audioCtx.createOscillator();
+        const shimmerGain = audioCtx.createGain();
+
+        shimmerOsc1.type = 'sine';
+        shimmerOsc2.type = 'triangle';
+
+        shimmerOsc1.frequency.setValueAtTime(880, now + 0.12);
+        shimmerOsc1.frequency.exponentialRampToValueAtTime(1760, now + 1.15);
+
+        shimmerOsc2.frequency.setValueAtTime(1318.5, now + 0.12);
+        shimmerOsc2.frequency.exponentialRampToValueAtTime(2637, now + 1.15);
+
+        shimmerGain.gain.setValueAtTime(0.0001, now + 0.12);
+        shimmerGain.gain.linearRampToValueAtTime(0.045, now + 0.35);
+        shimmerGain.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+
+        shimmerOsc1.connect(shimmerGain);
+        shimmerOsc2.connect(shimmerGain);
+        shimmerGain.connect(audioCtx.destination);
+
+        shimmerOsc1.start(now + 0.12);
+        shimmerOsc2.start(now + 0.12);
+        shimmerOsc1.stop(now + 1.7);
+        shimmerOsc2.stop(now + 1.7);
+      } catch (err) {
+        // Safe fallback if browser blocks autoplay audio before gesture
+      }
+    }
+
+    function scheduleRipple() {
+      if (rippleTimeout) clearTimeout(rippleTimeout);
+      ripples = [];
+      rippleTimeout = setTimeout(triggerLiquidRipple, 340);
+    }
+
+    // Interactive Tap-Anywhere Replay
+    function replaySequence() {
+      const root = document.getElementById('splash-root');
+      const selectors = [
+        '.studio-vignette',
+        '.flare-outer-glow',
+        '.flare-razor-core',
+        '.optical-logo-stage',
+        '.chroma-cyan',
+        '.chroma-red',
+        '.liquid-glint',
+        '.rim-orbit',
+        '.wordmark-kinetic',
+        '.pro-pill',
+        '.sub-caption',
+        '.laser-progress-fill'
+      ];
+
+      selectors.forEach((sel) => {
+        root.querySelectorAll(sel).forEach((el) => {
+          const prev = el.style.animation;
+          el.style.animation = 'none';
+          void el.offsetWidth;
+          el.style.animation = prev || '';
+        });
+      });
+
+      scheduleRipple();
+      playOpticalCinemaAudio();
+    }
+
+    window.addEventListener('resize', () => {
+      resizeCanvas();
+      initBokehOrbs();
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+      resizeCanvas();
+      initBokehOrbs();
+      renderCanvasFX();
+      scheduleRipple();
+    });
+
+    document.addEventListener('click', replaySequence);
+  </script>
+</body>
+</html>
+``` 
+Ye Dekho jab me code copu6karke dekhta hu to

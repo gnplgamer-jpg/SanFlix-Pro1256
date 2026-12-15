@@ -1,0 +1,185 @@
+name: Build Release APK (Manual)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-release-apk:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle 9.3.1
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: "9.3.1"
+
+      - name: Setup Android SDK 36.1 & Accept Licenses
+        shell: bash
+        run: |
+          set +o pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "$GITHUB_ENV"
+          SDK_MANAGER=$(find "$SDK_ROOT" -type f -name sdkmanager 2>/dev/null | head -n1 || command -v sdkmanager || true)
+          if [ -n "$SDK_MANAGER" ] && [ -x "$SDK_MANAGER" ]; then
+            yes | "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
+            "$SDK_MANAGER" --sdk_root="$SDK_ROOT" \
+              "platforms;android-36.1" \
+              "platforms;android-36" \
+              "build-tools;36.0.0" \
+              "platform-tools"
+          else
+            echo "::error title=Android SDK Missing::sdkmanager was not found under ${SDK_ROOT}"
+            exit 1
+          fi
+
+      - name: Prepare .env secrets (if configured)
+        shell: bash
+        run: |
+          cp .env.example .env
+          if [ -n "${{ secrets.UNITY_GAME_ID }}" ]; then
+            sed -i "s|^UNITY_GAME_ID=.*|UNITY_GAME_ID=${{ secrets.UNITY_GAME_ID }}|" .env
+          fi
+          if [ -n "${{ secrets.UNITY_REWARDED_ID }}" ]; then
+            sed -i "s|^UNITY_REWARDED_ID=.*|UNITY_REWARDED_ID=${{ secrets.UNITY_REWARDED_ID }}|" .env
+          fi
+          if [ -n "${{ secrets.UNITY_INTERSTITIAL_ID }}" ]; then
+            sed -i "s|^UNITY_INTERSTITIAL_ID=.*|UNITY_INTERSTITIAL_ID=${{ secrets.UNITY_INTERSTITIAL_ID }}|" .env
+          fi
+          if [ -n "${{ secrets.TMDB_API_KEY }}" ]; then
+            sed -i "s|^TMDB_API_KEY=.*|TMDB_API_KEY=${{ secrets.TMDB_API_KEY }}|" .env
+          fi
+
+      - name: Verify Firebase google-services.json
+        shell: bash
+        env:
+          GS_JSON_RAW: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GS_JSON_B64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GS_JSON_ALT1: ${{ secrets.GOOGLE_SERVICES }}
+          GS_JSON_ALT2: ${{ secrets.FIREBASE_GOOGLE_SERVICES_JSON }}
+        run: |
+          set -euo pipefail
+          GS_SECRET="${GS_JSON_RAW:-${GS_JSON_B64:-${GS_JSON_ALT1:-${GS_JSON_ALT2:-}}}}"
+          if [ -n "$GS_SECRET" ]; then
+            if printf '%s' "$GS_SECRET" | grep -q '"project_info"'; then
+              printf '%s' "$GS_SECRET" > app/google-services.json
+            else
+              printf '%s' "$GS_SECRET" | tr -d '\r\n ' | base64 --decode > app/google-services.json
+            fi
+            echo "Restored app/google-services.json from GitHub Repository Secret."
+          elif [ ! -s app/google-services.json ]; then
+            for candidate in \
+              "google-services.json" \
+              "google-services (1).json" \
+              "app/google-services (1).json" \
+              "app/src/google-services.json"
+            do
+              if [ -s "$candidate" ] && grep -q "com.aistudio.sanflixpro.krmvxt" "$candidate"; then
+                cp "$candidate" app/google-services.json
+                echo "Copied Firebase config from ${candidate} to app/google-services.json."
+                break
+              fi
+            done
+          fi
+
+          if [ ! -s app/google-services.json ] || ! grep -q "com.aistudio.sanflixpro.krmvxt" app/google-services.json; then
+            echo "::error title=Missing google-services.json::app/google-services.json is missing. Add Repository Secret GOOGLE_SERVICES_JSON or upload app/google-services.json."
+            exit 1
+          fi
+          echo "Verified app/google-services.json for com.aistudio.sanflixpro.krmvxt."
+
+      - name: Prepare Fixed APK Signing Keystore
+        shell: bash
+        env:
+          REL_KS_B64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          REL_STORE_PASS: ${{ secrets.STORE_PASSWORD }}
+          REL_KEY_PASS: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 --decode debug.keystore.base64 > debug.keystore
+          fi
+          KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
+          rm -f "$KEYSTORE_FILE"
+          if [ -n "${REL_KS_B64:-}" ] && [ -n "${REL_STORE_PASS:-}" ] && [ -n "${REL_KEY_PASS:-}" ]; then
+            printf '%s' "$REL_KS_B64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
+            echo "STORE_PASSWORD=${REL_STORE_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${REL_KEY_PASS}" >> "$GITHUB_ENV"
+          elif [ -s debug.keystore ]; then
+            FIXED_PASS="android"
+            keytool -importkeystore -noprompt \
+              -srckeystore debug.keystore \
+              -srcstorepass android \
+              -srcalias androiddebugkey \
+              -srckeypass android \
+              -destkeystore "$KEYSTORE_FILE" \
+              -deststoretype PKCS12 \
+              -deststorepass "$FIXED_PASS" \
+              -destalias upload \
+              -destkeypass "$FIXED_PASS"
+            echo "STORE_PASSWORD=${FIXED_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${FIXED_PASS}" >> "$GITHUB_ENV"
+          else
+            CI_PASS="SanFlixCiReleaseKey2026"
+            keytool -genkeypair -noprompt \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -alias upload \
+              -storepass "$CI_PASS" \
+              -keypass "$CI_PASS" \
+              -dname "CN=SanFlix-Pro, OU=Mobile, O=SanFlix, L=Kathmandu, S=Bagmati, C=NP"
+            echo "STORE_PASSWORD=${CI_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${CI_PASS}" >> "$GITHUB_ENV"
+            echo "::notice title=Using CI Signing Keystore::Generated a release signing keystore for this build."
+          fi
+          echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        shell: bash
+        run: |
+          gradle :app:assembleRelease \
+            --no-daemon \
+            --no-configuration-cache \
+            --console=plain \
+            --stacktrace \
+            --max-workers=2 \
+            -x lintVitalRelease \
+            -x lintVitalAnalyzeRelease \
+            -x lintVitalReportRelease \
+            -Dorg.gradle.jvmargs="-Xmx3072m -XX:+UseG1GC -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
+
+      - name: Verify Release APK & Size
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -s "$APK_PATH" ]; then
+            echo "Error: Expected release APK not found at ${APK_PATH}."
+            exit 1
+          fi
+          ls -lh "$APK_PATH"
+
+      - name: Upload Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sanflix-pro-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          include-hidden-files: false
