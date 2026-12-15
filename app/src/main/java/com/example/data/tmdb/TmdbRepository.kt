@@ -65,6 +65,40 @@ class TmdbRepository {
     fun isConfigured(runtimeApiKey: String = ""): Boolean =
         resolveEffectiveKey(runtimeApiKey).isNotEmpty()
 
+    /**
+     * Fetches official watch-provider logos from TMDB (`/watch/providers/movie` & `/tv`,
+     * regional first then global fallback) and maps `provider_id -> https://image.tmdb.org/t/p/w300<logo_path>`.
+     */
+    suspend fun fetchWatchProviderLogos(
+        region: String = "IN",
+        runtimeApiKey: String = ""
+    ): Map<Int, String> = withContext(Dispatchers.IO) {
+        val apiKey = resolveEffectiveKey(runtimeApiKey)
+        if (apiKey.isEmpty()) return@withContext emptyMap()
+
+        val cleanRegion = region.trim().uppercase().ifBlank { "IN" }
+        val endpoints = listOf(
+            "$BASE_URL/watch/providers/movie?watch_region=$cleanRegion",
+            "$BASE_URL/watch/providers/tv?watch_region=$cleanRegion",
+            "$BASE_URL/watch/providers/movie"
+        )
+        val logoMap = LinkedHashMap<Int, String>()
+        for (endpoint in endpoints) {
+            val json = fetchTmdbJson(endpoint, apiKey) ?: continue
+            val results = json.optJSONArray("results") ?: continue
+            for (i in 0 until results.length()) {
+                val obj = results.optJSONObject(i) ?: continue
+                val providerId = obj.optInt("provider_id", -1)
+                val logoPath = obj.optString("logo_path").trim()
+                if (providerId > 0 && logoPath.isNotEmpty() && !logoMap.containsKey(providerId)) {
+                    val normalizedPath = if (logoPath.startsWith("/")) logoPath else "/$logoPath"
+                    logoMap[providerId] = "https://image.tmdb.org/t/p/w300$normalizedPath"
+                }
+            }
+        }
+        logoMap
+    }
+
     suspend fun scrapeByQueryOrLink(
         rawInput: String,
         preferSeries: Boolean,

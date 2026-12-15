@@ -9,7 +9,9 @@ import com.example.data.model.AppUpdateConfig
 import com.example.data.model.CatalogTitle
 import com.example.data.model.EpisodeItem
 import com.example.data.model.LiveChannel
+import com.example.data.model.NetworkBrand
 import com.example.data.model.SupportConfig
+import com.example.data.model.isExpired
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +33,8 @@ data class LocalAdminCmsState(
     val deletedIds: Set<String> = emptySet(),
     val adsConfig: AdminAdsConfig? = null,
     val appUpdateConfig: AppUpdateConfig? = null,
-    val supportConfig: SupportConfig? = null
+    val supportConfig: SupportConfig? = null,
+    val popularNetworks: List<NetworkBrand>? = null
 )
 
 class LocalAdminCmsStore(context: Context) {
@@ -97,6 +100,7 @@ class LocalAdminCmsStore(context: Context) {
                 qualityBadge = resolvedQuality,
                 isFeatured = pkg.isFeatured,
                 liveNow = true,
+                matureRestricted = pkg.matureRestricted || pkg.isMatureLive,
                 published = pkg.published,
                 createdAtMillis = nowMs
             )
@@ -153,6 +157,7 @@ class LocalAdminCmsStore(context: Context) {
                 streamType = pkg.streamType,
                 directStreamingMode = pkg.directStreamingMode,
                 matureRestricted = pkg.matureRestricted,
+                isPremium = pkg.isPremium,
                 seasonsCount = pkg.seasonsCount,
                 castNames = castList,
                 featuredHero = pkg.isFeatured,
@@ -273,11 +278,15 @@ class LocalAdminCmsStore(context: Context) {
         type: String,
         seasonNumber: Int = 0,
         episodeNumber: Int = 0,
-        eventKey: String = ""
+        eventKey: String = "",
+        isManual: Boolean = false,
+        expiresAtMillis: Long = 0L
     ) = mutex.withLock {
         val cleanKey = eventKey.trim().ifBlank { "local_notif_${UUID.randomUUID().toString().take(8)}" }
+        val nowMs = System.currentTimeMillis()
         val current = _state.value
-        if (current.notifications.any { it.id == cleanKey || (it.eventKey.isNotBlank() && it.eventKey == cleanKey) }) {
+        val activeExisting = current.notifications.filterNot { it.isExpired(nowMs) }
+        if (activeExisting.any { it.id == cleanKey || (it.eventKey.isNotBlank() && it.eventKey == cleanKey) }) {
             return@withLock
         }
         val item = AdminNotificationItem(
@@ -290,9 +299,19 @@ class LocalAdminCmsStore(context: Context) {
             seasonNumber = seasonNumber.coerceAtLeast(0),
             episodeNumber = episodeNumber.coerceAtLeast(0),
             eventKey = cleanKey,
+            isManual = isManual,
+            expiresAtMillis = expiresAtMillis,
             createdAt = Timestamp.now()
         )
-        persist(current.copy(notifications = (listOf(item) + current.notifications).take(50)))
+        persist(current.copy(notifications = (listOf(item) + activeExisting).take(50)))
+    }
+
+    suspend fun pruneExpiredNotifications(nowMs: Long = System.currentTimeMillis()) = mutex.withLock {
+        val current = _state.value
+        val active = current.notifications.filterNot { it.isExpired(nowMs) }
+        if (active.size != current.notifications.size) {
+            persist(current.copy(notifications = active))
+        }
     }
 
     suspend fun saveAdsConfig(config: AdminAdsConfig) = mutex.withLock {
@@ -305,6 +324,10 @@ class LocalAdminCmsStore(context: Context) {
 
     suspend fun saveSupportConfig(config: SupportConfig) = mutex.withLock {
         persist(_state.value.copy(supportConfig = config))
+    }
+
+    suspend fun savePopularNetworks(networks: List<NetworkBrand>?) = mutex.withLock {
+        persist(_state.value.copy(popularNetworks = networks))
     }
 
     private suspend fun persist(next: LocalAdminCmsState) {
@@ -376,6 +399,27 @@ class LocalAdminCmsStore(context: Context) {
                 }
             )
         }
+        state.popularNetworks?.let { nets ->
+            put(
+                "popularNetworks",
+                JSONArray().apply {
+                    nets.forEach { n ->
+                        put(
+                            JSONObject().apply {
+                                put("id", n.id)
+                                put("name", n.name)
+                                put("tagline", n.tagline)
+                                put("accentHex", n.accentHex)
+                                put("slug", n.slug)
+                                if (n.tmdbProviderId != null) put("tmdbProviderId", n.tmdbProviderId)
+                                put("priority", n.priority)
+                                put("logoUrl", n.logoUrl)
+                            }
+                        )
+                    }
+                }
+            )
+        }
     }
 
     private fun deserializeState(root: JSONObject): LocalAdminCmsState {
@@ -391,10 +435,14 @@ class LocalAdminCmsStore(context: Context) {
                 arr.optJSONObject(i)?.let { add(deserializeChannel(it)) }
             }
         }
+        val nowMs = System.currentTimeMillis()
         val notifications = buildList {
             val arr = root.optJSONArray("notifications") ?: return@buildList
             for (i in 0 until arr.length()) {
-                arr.optJSONObject(i)?.let { add(deserializeNotification(it)) }
+                arr.optJSONObject(i)?.let { obj ->
+                    val item = deserializeNotification(obj)
+                    if (!item.isExpired(nowMs)) add(item)
+                }
             }
         }
         val deletedIds = buildSet {
@@ -443,6 +491,32 @@ class LocalAdminCmsStore(context: Context) {
                     .ifBlank { SupportConfig.DEFAULT_SUPPORT_MESSAGE }
             )
         }
+        val popularNetworks = root.optJSONArray("popularNetworks")?.let { arr ->
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val name = obj.optString("name").trim()
+                    if (name.isBlank()) continue
+                    val providerId = if (obj.has("tmdbProviderId") && !obj.isNull("tmdbProviderId")) {
+                        obj.optInt("tmdbProviderId", -1).takeIf { it > 0 }
+                    } else {
+                        null
+                    }
+                    add(
+                        NetworkBrand(
+                            id = obj.optString("id").ifBlank { "net_${i + 1}" },
+                            name = name,
+                            tagline = obj.optString("tagline", "Global").ifBlank { "Global" },
+                            accentHex = obj.optString("accentHex", "#E50914").ifBlank { "#E50914" },
+                            slug = obj.optString("slug"),
+                            tmdbProviderId = providerId,
+                            priority = obj.optInt("priority", i + 1),
+                            logoUrl = obj.optString("logoUrl")
+                        )
+                    )
+                }
+            }
+        }
         return LocalAdminCmsState(
             titles = titles,
             liveChannels = channels,
@@ -450,7 +524,8 @@ class LocalAdminCmsStore(context: Context) {
             deletedIds = deletedIds,
             adsConfig = adsConfig,
             appUpdateConfig = appUpdateConfig,
-            supportConfig = supportConfig
+            supportConfig = supportConfig,
+            popularNetworks = popularNetworks
         )
     }
 
@@ -481,6 +556,7 @@ class LocalAdminCmsStore(context: Context) {
         put("streamType", t.streamType)
         put("directStreamingMode", t.directStreamingMode)
         put("matureRestricted", t.matureRestricted)
+        put("isPremium", t.isPremium)
         put("seasonsCount", t.seasonsCount)
         put("castNames", JSONArray(t.castNames))
         put("featuredHero", t.featuredHero)
@@ -556,6 +632,10 @@ class LocalAdminCmsStore(context: Context) {
             streamType = o.optString("streamType", "Auto-Detect (Recommended)"),
             directStreamingMode = o.optBoolean("directStreamingMode", true),
             matureRestricted = o.optBoolean("matureRestricted", false),
+            isPremium = o.optBoolean(
+                "isPremium",
+                o.optStringList("genres").any { it.equals("Premium", ignoreCase = true) }
+            ),
             seasonsCount = o.optInt("seasonsCount", 1),
             castNames = o.optStringList("castNames"),
             featuredHero = o.optBoolean("featuredHero", false),
@@ -583,6 +663,7 @@ class LocalAdminCmsStore(context: Context) {
         put("qualityBadge", ch.qualityBadge)
         put("isFeatured", ch.isFeatured)
         put("liveNow", ch.liveNow)
+        put("matureRestricted", ch.matureRestricted)
         put("published", ch.published)
         put("createdAtMillis", ch.createdAtMillis)
     }
@@ -602,6 +683,7 @@ class LocalAdminCmsStore(context: Context) {
         qualityBadge = o.optString("qualityBadge", "HD LIVE"),
         isFeatured = o.optBoolean("isFeatured", false),
         liveNow = o.optBoolean("liveNow", true),
+        matureRestricted = o.optBoolean("matureRestricted", false),
         published = o.optBoolean("published", true),
         createdAtMillis = o.optLong("createdAtMillis", 0L)
     )
@@ -616,6 +698,8 @@ class LocalAdminCmsStore(context: Context) {
         put("seasonNumber", n.seasonNumber)
         put("episodeNumber", n.episodeNumber)
         put("eventKey", n.eventKey.ifBlank { n.id })
+        put("isManual", n.isManual)
+        put("expiresAtMillis", n.expiresAtMillis)
         put("createdAtMs", n.createdAt?.toDate()?.time ?: System.currentTimeMillis())
     }
 
@@ -632,6 +716,8 @@ class LocalAdminCmsStore(context: Context) {
             seasonNumber = o.optInt("seasonNumber", 0),
             episodeNumber = o.optInt("episodeNumber", 0),
             eventKey = o.optString("eventKey").ifBlank { id },
+            isManual = o.optBoolean("isManual", false),
+            expiresAtMillis = o.optLong("expiresAtMillis", 0L),
             createdAt = if (ms > 0L) Timestamp(Date(ms)) else null
         )
     }

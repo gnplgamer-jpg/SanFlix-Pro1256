@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
@@ -249,8 +251,11 @@ fun InAppTrailerDialog(
                             }
 
                             !activeVideoId.isNullOrBlank() -> {
-                                val embedHtml = remember(activeVideoId) {
-                                    buildDirectTrailerIframeHtml(activeVideoId)
+                                val appOriginUrl = remember(context) {
+                                    "https://${context.packageName}/"
+                                }
+                                val embedHtml = remember(activeVideoId, appOriginUrl) {
+                                    buildDirectTrailerIframeHtml(activeVideoId, appOriginUrl)
                                 }
                                 AndroidView(
                                     factory = { ctx ->
@@ -270,6 +275,11 @@ fun InAppTrailerDialog(
                                                 ViewGroup.LayoutParams.MATCH_PARENT
                                             )
                                             setBackgroundColor(android.graphics.Color.BLACK)
+                                            runCatching {
+                                                val cm = CookieManager.getInstance()
+                                                cm.setAcceptCookie(true)
+                                                cm.setAcceptThirdPartyCookies(this, true)
+                                            }
                                             settings.javaScriptEnabled = true
                                             settings.domStorageEnabled = true
                                             settings.mediaPlaybackRequiresUserGesture = false
@@ -279,8 +289,7 @@ fun InAppTrailerDialog(
                                             settings.setSupportMultipleWindows(false)
                                             settings.loadWithOverviewMode = true
                                             settings.useWideViewPort = true
-                                            settings.userAgentString =
-                                                "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+                                            // Keep genuine system WebView UA to avoid UA/Client-Hints mismatch bot checks
 
                                             webChromeClient = object : WebChromeClient() {
                                                 override fun onShowCustomView(
@@ -323,9 +332,17 @@ fun InAppTrailerDialog(
                                                         host.endsWith("googlevideo.com") ||
                                                         host.endsWith("ytimg.com"))
                                                 }
+
+                                                override fun onRenderProcessGone(
+                                                    view: WebView?,
+                                                    detail: RenderProcessGoneDetail?
+                                                ): Boolean {
+                                                    isWebLoading = false
+                                                    return true
+                                                }
                                             }
                                             loadDataWithBaseURL(
-                                                "https://www.youtube-nocookie.com",
+                                                appOriginUrl,
                                                 embedHtml,
                                                 "text/html",
                                                 "utf-8",
@@ -451,14 +468,20 @@ fun InAppTrailerDialog(
     }
 }
 
-private fun buildDirectTrailerIframeHtml(videoId: String): String {
+private fun buildDirectTrailerIframeHtml(
+    videoId: String,
+    appOriginUrl: String
+): String {
     val safeId = videoId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(20)
-    val src = "https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1"
+    val encodedOrigin = runCatching { URLEncoder.encode(appOriginUrl.trimEnd('/'), "UTF-8") }
+        .getOrDefault(appOriginUrl.trimEnd('/'))
+    val src = "https://www.youtube-nocookie.com/embed/$safeId?autoplay=1&playsinline=1&rel=0&modestbranding=1&fs=1&enablejsapi=1&origin=$encodedOrigin&widget_referrer=$encodedOrigin"
     return """
         <!DOCTYPE html>
         <html>
         <head>
             <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+            <meta name="referrer" content="strict-origin-when-cross-origin" />
             <style>
                 html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
                 iframe { position: fixed; top: 0; left: 0; width: 100%; height: 100%; border: 0; }

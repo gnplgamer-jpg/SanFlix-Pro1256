@@ -115,6 +115,9 @@ import com.example.data.live.DefaultLiveTvCatalog
 import com.example.data.model.ActressProfile
 import com.example.data.model.CatalogTitle
 import com.example.data.model.LiveChannel
+import com.example.data.model.NetworkBrand
+import com.example.data.model.isAdminPremiumContent
+import com.example.data.model.isAdult18Plus
 import com.example.data.model.WatchHistoryEntry
 import com.example.ui.components.parseHexColor
 import kotlinx.coroutines.delay
@@ -177,11 +180,14 @@ internal data class HomeMovieItem(
     val episodeCount: Int = 0,
     val isHighlighted: Boolean = false,
     val isSanFlixPro: Boolean = false,
+    val isAdult18Plus: Boolean = false,
     val isVip: Boolean = false,
     val hasTrailer: Boolean = false,
     val isComingSoon: Boolean = false,
     val releaseCountdown: String = "",
     val watchProgress: Float = 0f,
+    val topTenRank: Int = 0,
+    val releaseYear: Int = 2025,
     val sourceCatalogTitle: CatalogTitle? = null
 )
 
@@ -212,8 +218,58 @@ internal data class HomeNetworkChannelItem(
     val initial: String,
     val gradientColors: List<Color>,
     val borderColor: Color,
-    val textColor: Color = Color.White
+    val textColor: Color = Color.White,
+    val slug: String = id,
+    val category: String = "",
+    val tmdbProviderId: Int? = null,
+    val priority: Int = 0,
+    val logoUrl: String = ""
 )
+
+internal fun NetworkBrand.toHomeNetworkChannelItem(): HomeNetworkChannelItem {
+    val preset = HomeFallbackData.networks.firstOrNull {
+        it.slug.equals(slug, ignoreCase = true) ||
+            it.name.equals(name, ignoreCase = true) ||
+            (tmdbProviderId != null && it.tmdbProviderId == tmdbProviderId)
+    }
+    val accent = parseHexColor(accentHex, HomeDesignColors.Red600)
+    val darkTint = Color(
+        red = (accent.red * 0.36f).coerceIn(0.04f, 1f),
+        green = (accent.green * 0.36f).coerceIn(0.04f, 1f),
+        blue = (accent.blue * 0.36f).coerceIn(0.06f, 1f),
+        alpha = 1f
+    )
+    val derivedInitial = preset?.initial ?: name.trim()
+        .split(" ")
+        .filter { it.isNotBlank() }
+        .take(2)
+        .joinToString("") { it.first().uppercase() }
+        .ifBlank { "TV" }
+    return HomeNetworkChannelItem(
+        id = id.ifBlank { slug.ifBlank { name } },
+        name = name,
+        label = name.uppercase(),
+        initial = derivedInitial,
+        gradientColors = if (preset != null && accentHex.equals(
+                com.example.data.model.CatalogTaxonomy.networks.firstOrNull {
+                    it.name.equals(name, ignoreCase = true)
+                }?.accentHex,
+                ignoreCase = true
+            )
+        ) {
+            preset.gradientColors
+        } else {
+            listOf(accent, darkTint)
+        },
+        borderColor = accent.copy(alpha = 0.55f),
+        textColor = Color.White,
+        slug = slug.ifBlank { id },
+        category = tagline,
+        tmdbProviderId = tmdbProviderId,
+        priority = priority,
+        logoUrl = logoUrl.trim()
+    )
+}
 
 internal fun CatalogTitle.toHomeMovieItem(watchProgressMap: Map<String, Float>): HomeMovieItem {
     val genreJoined = buildList {
@@ -223,10 +279,8 @@ internal fun CatalogTitle.toHomeMovieItem(watchProgressMap: Map<String, Float>):
     }.distinct().joinToString(", ").ifBlank { "Action" }
 
     val qualityUpper = qualityBadge.uppercase()
-    val proFlag = qualityUpper.contains("4K") ||
-        qualityUpper.contains("ULTRA") ||
-        qualityUpper.contains("PRO") ||
-        genres.any { it.equals("Premium", ignoreCase = true) }
+    val proFlag = isAdminPremiumContent()
+    val adultFlag = isAdult18Plus()
     val comingSoonFlag = genres.any {
         it.contains("coming soon", ignoreCase = true) || it.contains("upcoming", ignoreCase = true)
     }
@@ -244,11 +298,14 @@ internal fun CatalogTitle.toHomeMovieItem(watchProgressMap: Map<String, Float>):
         episodeCount = episodes.size,
         isHighlighted = featuredHero,
         isSanFlixPro = proFlag,
+        isAdult18Plus = adultFlag,
         isVip = qualityUpper.contains("VIP"),
         hasTrailer = true,
         isComingSoon = comingSoonFlag,
         releaseCountdown = if (comingSoonFlag) "Coming Soon" else "",
         watchProgress = watchProgressMap[id] ?: 0f,
+        topTenRank = topTenRank,
+        releaseYear = releaseYear,
         sourceCatalogTitle = this
     )
 }
@@ -324,11 +381,151 @@ internal fun buildWatchProgressMap(history: List<WatchHistoryEntry>): Map<String
 
 internal object HomeFallbackData {
     val networks = listOf(
-        HomeNetworkChannelItem("netflix", "NETFLIX", "NETFLIX", "N", listOf(Color(0xFFDC2626), Color(0xFF7F1D1D)), Color(0x80EF4444)),
-        HomeNetworkChannelItem("prime", "PRIME VIDEO", "PRIME VIDEO", "P", listOf(Color(0xFF2563EB), Color(0xFF164E63)), Color(0x803B82F6)),
-        HomeNetworkChannelItem("altbalaji", "ALTBALAJI", "ALTBALAJI", "A", listOf(Color(0xFFEA580C), Color(0xFF7F1D1D)), Color(0x80F97316)),
-        HomeNetworkChannelItem("sonyliv", "SONYLIV", "SONYLIV", "S", listOf(Color(0xFFEAB308), Color(0xFF854D0E)), Color(0x80EAB308), Color.Black),
-        HomeNetworkChannelItem("mxplayer", "MX PLAYER", "MX PLAYER", "M", listOf(Color(0xFF1E40AF), Color(0xFF172554)), Color(0x801E40AF))
+        HomeNetworkChannelItem(
+            id = "netflix",
+            name = "Netflix",
+            label = "NETFLIX",
+            initial = "N",
+            gradientColors = listOf(Color(0xFFE50914), Color(0xFF7F1D1D)),
+            borderColor = Color(0x88EF4444),
+            slug = "netflix",
+            category = "Global",
+            tmdbProviderId = 8,
+            priority = 1
+        ),
+        HomeNetworkChannelItem(
+            id = "prime-video",
+            name = "Prime Video",
+            label = "PRIME VIDEO",
+            initial = "P",
+            gradientColors = listOf(Color(0xFF00A8E1), Color(0xFF164E63)),
+            borderColor = Color(0x8838BDF8),
+            slug = "prime-video",
+            category = "Global",
+            tmdbProviderId = 119,
+            priority = 2
+        ),
+        HomeNetworkChannelItem(
+            id = "jiohotstar",
+            name = "JioHotstar",
+            label = "JIOHOTSTAR",
+            initial = "JH",
+            gradientColors = listOf(Color(0xFF0F52BA), Color(0xFF7E1974)),
+            borderColor = Color(0x8860A5FA),
+            slug = "jiohotstar",
+            category = "South Asia",
+            tmdbProviderId = 122,
+            priority = 3
+        ),
+        HomeNetworkChannelItem(
+            id = "sonyliv",
+            name = "SonyLIV",
+            label = "SONYLIV",
+            initial = "S",
+            gradientColors = listOf(Color(0xFFF59E0B), Color(0xFF78350F)),
+            borderColor = Color(0x88FBBF24),
+            textColor = Color.White,
+            slug = "sonyliv",
+            category = "South Asia",
+            tmdbProviderId = 237,
+            priority = 4
+        ),
+        HomeNetworkChannelItem(
+            id = "zee5",
+            name = "ZEE5",
+            label = "ZEE5",
+            initial = "Z5",
+            gradientColors = listOf(Color(0xFF7C3AED), Color(0xFF2E1065)),
+            borderColor = Color(0x88A855F7),
+            slug = "zee5",
+            category = "South Asia",
+            tmdbProviderId = 232,
+            priority = 5
+        ),
+        HomeNetworkChannelItem(
+            id = "disney-plus",
+            name = "Disney+",
+            label = "DISNEY+",
+            initial = "D+",
+            gradientColors = listOf(Color(0xFF1D4ED8), Color(0xFF0F172A)),
+            borderColor = Color(0x883B82F6),
+            slug = "disney-plus",
+            category = "Global",
+            tmdbProviderId = 337,
+            priority = 6
+        ),
+        HomeNetworkChannelItem(
+            id = "max",
+            name = "Max (HBO)",
+            label = "MAX (HBO)",
+            initial = "M",
+            gradientColors = listOf(Color(0xFF002BE7), Color(0xFF0A0F3C)),
+            borderColor = Color(0x886366F1),
+            slug = "max",
+            category = "Global",
+            tmdbProviderId = 1899,
+            priority = 7
+        ),
+        HomeNetworkChannelItem(
+            id = "mx-player",
+            name = "MX Player",
+            label = "MX PLAYER",
+            initial = "MX",
+            gradientColors = listOf(Color(0xFF1E40AF), Color(0xFF172554)),
+            borderColor = Color(0x883B82F6),
+            slug = "mx-player",
+            category = "South Asia",
+            tmdbProviderId = 515,
+            priority = 8
+        ),
+        HomeNetworkChannelItem(
+            id = "apple-tv-plus",
+            name = "Apple TV+",
+            label = "APPLE TV+",
+            initial = "tv+",
+            gradientColors = listOf(Color(0xFF3F3F46), Color(0xFF09090B)),
+            borderColor = Color(0x88A1A1AA),
+            slug = "apple-tv-plus",
+            category = "Global",
+            tmdbProviderId = 350,
+            priority = 9
+        ),
+        HomeNetworkChannelItem(
+            id = "crunchyroll",
+            name = "Crunchyroll",
+            label = "CRUNCHYROLL",
+            initial = "C",
+            gradientColors = listOf(Color(0xFFF97316), Color(0xFF9A3412)),
+            borderColor = Color(0x88FB923C),
+            slug = "crunchyroll",
+            category = "Anime",
+            tmdbProviderId = 283,
+            priority = 10
+        ),
+        HomeNetworkChannelItem(
+            id = "youtube",
+            name = "YouTube",
+            label = "YOUTUBE",
+            initial = "▶",
+            gradientColors = listOf(Color(0xFFFF0000), Color(0xFF7F1D1D)),
+            borderColor = Color(0x88F87171),
+            slug = "youtube",
+            category = "Regional & Free",
+            tmdbProviderId = 192,
+            priority = 11
+        ),
+        HomeNetworkChannelItem(
+            id = "ullu",
+            name = "ULLU",
+            label = "ULLU",
+            initial = "U",
+            gradientColors = listOf(Color(0xFFDB2777), Color(0xFF500724)),
+            borderColor = Color(0x88F472B6),
+            slug = "ullu",
+            category = "Indian Web Series",
+            tmdbProviderId = null,
+            priority = 12
+        )
     )
 
     val liveChannels = DefaultLiveTvCatalog.verifiedOfficialChannels.map { it.toHomeLiveChannelItem() }
@@ -1527,36 +1724,111 @@ internal fun PopularNetworkChannelsSection(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             items(networks, key = { it.id }) { net ->
+                val hasLogo = net.logoUrl.startsWith("http://", ignoreCase = true) ||
+                    net.logoUrl.startsWith("https://", ignoreCase = true)
                 Box(
                     modifier = Modifier
-                        .width(146.dp)
-                        .height(66.dp)
+                        .width(168.dp)
+                        .height(72.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Brush.linearGradient(net.gradientColors))
                         .border(1.dp, net.borderColor, RoundedCornerShape(16.dp))
                         .testTag("home_network_${net.id}")
                         .bounceClick(0.94f) { onSelectNetwork(net.name) },
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
                         text = net.initial,
-                        color = Color.White.copy(alpha = 0.16f),
-                        fontSize = 58.sp,
+                        color = Color.White.copy(alpha = 0.14f),
+                        fontSize = 50.sp,
                         fontWeight = FontWeight.Black,
                         fontStyle = FontStyle.Italic,
+                        maxLines = 1,
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .offset(x = (-2).dp, y = 12.dp)
                             .rotate(-12f)
                     )
-                    Text(
-                        text = net.label,
-                        color = net.textColor,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.5.sp,
-                        style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 4f))
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color.Black.copy(alpha = 0.32f))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(11.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (hasLogo) {
+                                SubcomposeAsyncImage(
+                                    model = ImageRequest.Builder(LocalContext.current)
+                                        .data(net.logoUrl)
+                                        .crossfade(true)
+                                        .build(),
+                                    contentDescription = "${net.name} logo",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
+                                    loading = {
+                                        Text(
+                                            text = net.initial,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    error = {
+                                        Text(
+                                            text = net.initial,
+                                            color = Color.White,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Black,
+                                            maxLines = 1
+                                        )
+                                    }
+                                )
+                            } else {
+                                Text(
+                                    text = net.initial,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Black,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(
+                                text = net.label,
+                                color = net.textColor,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.35.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = TextStyle(shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 4f))
+                            )
+                            if (net.category.isNotBlank()) {
+                                Text(
+                                    text = net.category,
+                                    color = net.textColor.copy(alpha = 0.80f),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

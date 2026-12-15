@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +49,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.compose.SubcomposeAsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.data.model.ActressProfile
 import com.example.data.model.CatalogTitle
@@ -463,6 +466,8 @@ fun NetworkBrandTile(
     onClick: () -> Unit
 ) {
     val accent = parseHexColor(brand.accentHex, MaterialTheme.colorScheme.primary)
+    val hasLogo = brand.logoUrl.startsWith("http://", ignoreCase = true) ||
+        brand.logoUrl.startsWith("https://", ignoreCase = true)
     Surface(
         modifier = Modifier
             .clickable(onClick = onClick)
@@ -474,26 +479,56 @@ fun NetworkBrandTile(
             color = if (selected) accent else accent.copy(alpha = 0.35f)
         )
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp)
         ) {
-            Text(
-                text = brand.name.uppercase(),
-                style = MaterialTheme.typography.titleSmall.copy(
-                    fontFamily = BebasNeueFontFamily,
-                    fontSize = 18.sp,
-                    letterSpacing = 1.2.sp
-                ),
-                color = if (selected) Color.White else accent,
-                maxLines = 1
-            )
-            Text(
-                text = brand.tagline,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
+            if (hasLogo) {
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(accent.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    SubcomposeAsyncImage(
+                        model = ImageRequest.Builder(LocalContext.current)
+                            .data(brand.logoUrl)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = "${brand.name} logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                        error = {
+                            Text(
+                                text = brand.name.take(2).uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+            Column(horizontalAlignment = Alignment.Start) {
+                Text(
+                    text = brand.name.uppercase(),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = BebasNeueFontFamily,
+                        fontSize = 17.sp,
+                        letterSpacing = 1.1.sp
+                    ),
+                    color = if (selected) Color.White else accent,
+                    maxLines = 1
+                )
+                Text(
+                    text = brand.tagline,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

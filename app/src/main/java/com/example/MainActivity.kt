@@ -88,6 +88,8 @@ import com.example.data.local.LocalAdminCmsStore
 import com.example.data.local.LocalPreferencesStore
 import com.example.data.model.CatalogTitle
 import com.example.data.model.PlaybackRequest
+import com.example.data.model.isAdult18Plus
+import com.example.data.model.isExpired
 import com.example.notifications.ContentPublishNotificationEngine
 import com.example.notifications.NotificationTopicManager
 import com.example.notifications.SanFlixNotificationConstants
@@ -378,6 +380,7 @@ private fun SanFlixMainShell(
     val adminAdsConfig by viewModel.adminAdsConfig.collectAsStateWithLifecycle()
     val firebaseSyncStatus by viewModel.firebaseSyncStatus.collectAsStateWithLifecycle()
     val ultraBoostUnlockedIds by viewModel.ultraBoostUnlockedMovieIds.collectAsStateWithLifecycle()
+    val popularNetworks by viewModel.popularNetworks.collectAsStateWithLifecycle()
 
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -505,46 +508,65 @@ private fun SanFlixMainShell(
         localPrefs.notifyLiveTvUpdates,
         localPrefs.notifyAppUpdates
     ) {
-        val latest = notifications.firstOrNull() ?: return@LaunchedEffect
-        val eventKey = latest.eventKey.ifBlank { latest.id }
-        if (eventKey.isBlank()) return@LaunchedEffect
+        val nowMs = System.currentTimeMillis()
+        val activeAlerts = notifications.filterNot { it.isExpired(nowMs) }
+        if (activeAlerts.isEmpty()) return@LaunchedEffect
 
-        val alreadyNotified = eventKey == localPrefs.lastNotifiedAlertId ||
-            eventKey in localPrefs.notifiedEventKeys
-        val createdAtMs = latest.createdAt?.toDate()?.time ?: 0L
-        val isVeryRecent = createdAtMs > 0L && (System.currentTimeMillis() - createdAtMs) in 0L..180_000L
+        val isInitialLoad = !hasSeededAlertBaseline
+        hasSeededAlertBaseline = true
 
-        if (!hasSeededAlertBaseline) {
-            hasSeededAlertBaseline = true
-            if (alreadyNotified) return@LaunchedEffect
-            if (!isVeryRecent) {
+        val pendingToNotify = mutableListOf<com.example.data.model.AdminNotificationItem>()
+        for (item in activeAlerts) {
+            val eventKey = item.eventKey.ifBlank { item.id }
+            if (eventKey.isBlank()) continue
+
+            val alreadyNotified = eventKey == localPrefs.lastNotifiedAlertId ||
+                eventKey in localPrefs.notifiedEventKeys
+            if (alreadyNotified) continue
+
+            val createdAtMs = item.createdAt?.toDate()?.time ?: nowMs
+            val ageMs = nowMs - createdAtMs
+            // Allow up to 60s clock skew with Firestore serverTimestamp
+            val maxAgeMs = if (isInitialLoad) 180_000L else 600_000L
+            val isFresh = ageMs in -60_000L..maxAgeMs
+
+            if (!isFresh) {
                 viewModel.tryClaimNotifiedEventKey(eventKey)
-                return@LaunchedEffect
+                continue
             }
-        } else if (alreadyNotified) {
-            return@LaunchedEffect
+
+            if (!ContentPublishNotificationEngine.isCategoryAllowed(item.category, localPrefs)) {
+                viewModel.tryClaimNotifiedEventKey(eventKey)
+                continue
+            }
+
+            pendingToNotify.add(item)
         }
 
-        if (!ContentPublishNotificationEngine.isCategoryAllowed(latest.category, localPrefs)) {
-            viewModel.tryClaimNotifiedEventKey(eventKey)
-            return@LaunchedEffect
-        }
+        if (pendingToNotify.isEmpty()) return@LaunchedEffect
+        if (!NotificationTopicManager.hasNotificationPermission(context)) return@LaunchedEffect
 
-        if (NotificationTopicManager.hasNotificationPermission(context)) {
+        // Deliver oldest-to-newest (capped at 5 per burst) with distinct positive notification IDs
+        val batch = pendingToNotify
+            .sortedBy { it.createdAt?.toDate()?.time ?: nowMs }
+            .takeLast(5)
+        for (alert in batch) {
+            val eventKey = alert.eventKey.ifBlank { alert.id }
             val claimed = viewModel.tryClaimNotifiedEventKey(eventKey)
-            if (!claimed) return@LaunchedEffect
+            if (!claimed) continue
 
-            val deepLinkType = ContentPublishNotificationEngine.resolveDeepLinkType(latest.category)
+            val deepLinkType = ContentPublishNotificationEngine.resolveDeepLinkType(alert.category)
+            val uniqueNotifId = (eventKey.hashCode() and 0x7FFFFFFF).coerceAtLeast(1)
             NotificationTopicManager.showYouTubeStyleAlert(
                 context = context.applicationContext,
-                notificationId = eventKey.hashCode(),
-                title = latest.title.ifBlank { "SanFlix Pro" },
-                body = latest.message.ifBlank { "New content is now available on SanFlix Pro." },
-                posterUrl = latest.posterUrl,
+                notificationId = uniqueNotifId,
+                title = alert.title.ifBlank { "SanFlix Pro" },
+                body = alert.message.ifBlank { "New content is now available on SanFlix Pro." },
+                posterUrl = alert.posterUrl,
                 deepLinkType = deepLinkType,
-                targetId = latest.targetId,
-                seasonNumber = latest.seasonNumber,
-                episodeNumber = latest.episodeNumber,
+                targetId = alert.targetId,
+                seasonNumber = alert.seasonNumber,
+                episodeNumber = alert.episodeNumber,
                 eventKey = eventKey
             )
         }
@@ -565,14 +587,17 @@ private fun SanFlixMainShell(
         if (!localPrefs.kidsModeEnabled) {
             titles
         } else {
-            titles.filter { item ->
-                val ratingSafe = item.maturityRating.uppercase() in setOf("U", "G", "PG", "U/A 7+", "ALL", "KIDS")
-                val genreSafe = item.genres.any { g ->
-                    val gl = g.lowercase()
-                    gl.contains("kid") || gl.contains("cartoon") || gl.contains("anim") || gl.contains("family")
-                }
-                ratingSafe || genreSafe
-            }
+            // Safe Kids Mode: hide only 18+ marked content; show all other movies & series
+            titles.filterNot { it.isAdult18Plus() }
+        }
+    }
+
+    val visibleLiveChannels = remember(liveChannels, localPrefs.kidsModeEnabled) {
+        if (!localPrefs.kidsModeEnabled) {
+            liveChannels
+        } else {
+            // Safe Kids Mode: hide only 18+ mature live channels; show all other Live TV
+            liveChannels.filterNot { it.isAdult18Plus() }
         }
     }
 
@@ -748,6 +773,22 @@ private fun SanFlixMainShell(
             },
             onSaveTikTokSupport = { url, msg, cb ->
                 viewModel.saveTikTokSupportConfig(url, msg, cb)
+            },
+            popularNetworks = popularNetworks,
+            onSavePopularNetwork = { net, cb ->
+                viewModel.savePopularNetwork(net, cb)
+            },
+            onDeletePopularNetwork = { netId, cb ->
+                viewModel.deletePopularNetwork(netId, cb)
+            },
+            onMovePopularNetwork = { netId, moveUp, cb ->
+                viewModel.movePopularNetwork(netId, moveUp, cb)
+            },
+            onSyncPopularNetworkLogos = { key, cb ->
+                viewModel.syncPopularNetworkLogosFromTmdb(key, cb)
+            },
+            onResetPopularNetworks = { cb ->
+                viewModel.resetPopularNetworksToDefaults(cb)
             },
             onLockAndExit = { isAdminStudioOpen = false }
         )
@@ -952,8 +993,9 @@ private fun SanFlixMainShell(
                 when (currentTab) {
                     SanFlixTab.HOME -> HomeScreen(
                         titles = visibleTitles,
-                        liveChannels = liveChannels,
+                        liveChannels = visibleLiveChannels,
                         actresses = actresses,
+                        popularNetworks = popularNetworks,
                         continueWatching = continueWatching,
                         myList = myList,
                         recentSearches = localPrefs.recentSearches,
@@ -1017,13 +1059,14 @@ private fun SanFlixMainShell(
                             aiMagicViewModel.openForDiscovery(
                                 initialQuery = query,
                                 catalogTitles = visibleTitles,
-                                liveChannels = liveChannels
+                                liveChannels = visibleLiveChannels
                             )
                         }
                     )
 
                     SanFlixTab.EXPLORE -> ExploreScreen(
                         titles = visibleTitles,
+                        popularNetworks = popularNetworks,
                         searchQuery = searchQuery,
                         selectedChip = selectedHomeChip,
                         selectedNetwork = selectedNetwork,
@@ -1044,13 +1087,13 @@ private fun SanFlixMainShell(
                             aiMagicViewModel.openForDiscovery(
                                 initialQuery = query,
                                 catalogTitles = visibleTitles,
-                                liveChannels = liveChannels
+                                liveChannels = visibleLiveChannels
                             )
                         }
                     )
 
                     SanFlixTab.LIVE_TV -> LiveTvScreen(
-                        channels = liveChannels,
+                        channels = visibleLiveChannels,
                         onChannelClicked = { ch ->
                             if (ch.streamUrl.isNotBlank()) {
                                 requestPlayWithSessionGate(

@@ -58,6 +58,8 @@ import com.example.data.model.AdminNotificationItem
 import com.example.data.model.AdminPublishedItem
 import com.example.data.model.AppUpdateConfig
 import com.example.data.model.BrokenLinkReport
+import com.example.data.model.CatalogTaxonomy
+import com.example.data.model.NetworkBrand
 import com.example.data.model.SupportConfig
 import com.example.data.model.UserProfile
 import com.example.data.tmdb.StreamValidationResult
@@ -71,6 +73,7 @@ import kotlinx.coroutines.launch
 enum class AdminStudioTab(val label: String) {
     CONTENT_INJECTOR("Content Injector"),
     LIVE_TV_CMS("Live TV CMS"),
+    NETWORKS("Networks"),
     USERS("Users"),
     NOTIFICATIONS("Notifications"),
     REPORTS("Reports"),
@@ -130,6 +133,12 @@ fun AdminStudioScreen(
         supportMessage: String,
         onResult: (Boolean, String) -> Unit
     ) -> Unit,
+    popularNetworks: List<NetworkBrand> = CatalogTaxonomy.networks,
+    onSavePopularNetwork: (NetworkBrand, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "Saved") },
+    onDeletePopularNetwork: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "Deleted") },
+    onMovePopularNetwork: (String, Boolean, (Boolean, String) -> Unit) -> Unit = { _, _, cb -> cb(true, "Reordered") },
+    onSyncPopularNetworkLogos: (String, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "Synced") },
+    onResetPopularNetworks: ((Boolean, String) -> Unit) -> Unit = { cb -> cb(true, "Reset") },
     onLockAndExit: () -> Unit
 ) {
     BackHandler(onBack = onLockAndExit)
@@ -465,6 +474,17 @@ fun AdminStudioScreen(
                         onSyncOfficialLiveToCms = onSyncOfficialLiveToCms,
                         onImportM3uToCms = onImportM3uToCms,
                         onImportJsonToCms = onImportJsonToCms,
+                        onToast = showToast
+                    )
+
+                    AdminStudioTab.NETWORKS -> AdminNetworksTab(
+                        networks = popularNetworks,
+                        savedTmdbApiKey = savedTmdbApiKey,
+                        onSaveNetwork = onSavePopularNetwork,
+                        onDeleteNetwork = onDeletePopularNetwork,
+                        onMoveNetwork = onMovePopularNetwork,
+                        onSyncTmdbLogos = onSyncPopularNetworkLogos,
+                        onResetDefaults = onResetPopularNetworks,
                         onToast = showToast
                     )
 

@@ -10,9 +10,12 @@ import com.example.data.model.CatalogTitle
 import com.example.data.model.EpisodeItem
 import com.example.data.model.LiveChannel
 import com.example.data.model.MyListEntry
+import com.example.data.model.NetworkBrand
 import com.example.data.model.SupportConfig
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchHistoryEntry
+import com.example.data.model.isExpired
+import com.example.data.model.isManualNotification
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
@@ -144,6 +147,62 @@ class SanFlixRepository(
                         updatedAt = updatedAt
                     )
                 )
+            }
+        awaitClose { registration.remove() }
+    }
+
+    fun observePopularNetworks(): Flow<List<NetworkBrand>?> = callbackFlow {
+        val firestore = db
+        if (firestore == null) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val path = "admin_config/popular_networks"
+        val registration = firestore.collection("admin_config")
+            .document("popular_networks")
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(handleFirestoreError(error, OperationType.GET, path))
+                    return@addSnapshotListener
+                }
+                val data = snapshot?.data
+                val rawList = data?.get("channels") as? List<*>
+                if (rawList == null) {
+                    trySend(null)
+                    return@addSnapshotListener
+                }
+                val parsed = rawList.mapIndexedNotNull { idx, entry ->
+                    val map = entry as? Map<*, *> ?: return@mapIndexedNotNull null
+                    val name = (map["name"] as? String).orEmpty().trim()
+                    if (name.isBlank()) return@mapIndexedNotNull null
+                    val id = (map["id"] as? String)?.trim()?.ifBlank { "net_${idx + 1}" }
+                        ?: "net_${idx + 1}"
+                    val slug = (map["slug"] as? String)?.trim()?.ifBlank {
+                        name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    } ?: name.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                    val tagline = (map["category"] as? String
+                        ?: map["tagline"] as? String).orEmpty().trim().ifBlank { "Global" }
+                    val accentHex = (map["accentHex"] as? String
+                        ?: map["accent_hex"] as? String).orEmpty().trim().ifBlank { "#E50914" }
+                    val logoUrl = (map["logoUrl"] as? String
+                        ?: map["logo_url"] as? String
+                        ?: map["icon_url"] as? String).orEmpty().trim()
+                    val tmdbProviderId = (map["tmdbProviderId"] as? Number
+                        ?: map["tmdb_provider_id"] as? Number)?.toInt()
+                    val priority = (map["priority"] as? Number)?.toInt() ?: (idx + 1)
+                    NetworkBrand(
+                        id = id,
+                        name = name,
+                        tagline = tagline,
+                        accentHex = accentHex,
+                        slug = slug,
+                        tmdbProviderId = tmdbProviderId,
+                        priority = priority,
+                        logoUrl = logoUrl
+                    )
+                }.sortedBy { if (it.priority > 0) it.priority else Int.MAX_VALUE }
+                trySend(parsed)
             }
         awaitClose { registration.remove() }
     }
@@ -747,6 +806,7 @@ class SanFlixRepository(
                     "streamType" to pkg.streamType,
                     "directStreamingMode" to pkg.directStreamingMode,
                     "matureRestricted" to pkg.matureRestricted,
+                    "isPremium" to pkg.isPremium,
                     "maturityRating" to if (pkg.matureRestricted) "A 18+" else "U/A 13+",
                     "posterUrl" to pkg.posterUrl.trim(),
                     "bannerUrl" to pkg.bannerUrl.trim(),
@@ -900,7 +960,9 @@ class SanFlixRepository(
         seasonNumber: Int = 0,
         episodeNumber: Int = 0,
         eventKey: String = "",
-        topic: String = "sanflix_all_users"
+        topic: String = "sanflix_all_users",
+        isManual: Boolean = false,
+        expiresAtMillis: Long = 0L
     ): Result<Unit> = runFirestoreCatching(OperationType.CREATE, "notifications") { firestore ->
         val cleanType = type.trim().uppercase().ifBlank { "NEW_MOVIE" }
         val cleanEventKey = eventKey.trim()
@@ -909,22 +971,42 @@ class SanFlixRepository(
         } else {
             firestore.collection("notifications").document()
         }
-        val payload = mapOf(
-            "eventKey" to cleanEventKey.ifBlank { docRef.id },
-            "title" to title.trim(),
-            "message" to message.trim(),
-            "posterUrl" to posterUrl.trim(),
-            "targetContentId" to targetContentId.trim(),
-            "targetId" to targetContentId.trim(),
-            "seasonNumber" to seasonNumber.coerceAtLeast(0),
-            "episodeNumber" to episodeNumber.coerceAtLeast(0),
-            "type" to cleanType,
-            "category" to cleanType,
-            "topic" to topic.trim().ifBlank { "sanflix_all_users" },
-            "createdAt" to FieldValue.serverTimestamp()
-        )
+        val payload = buildMap<String, Any> {
+            put("eventKey", cleanEventKey.ifBlank { docRef.id })
+            put("title", title.trim())
+            put("message", message.trim())
+            put("posterUrl", posterUrl.trim())
+            put("targetContentId", targetContentId.trim())
+            put("targetId", targetContentId.trim())
+            put("seasonNumber", seasonNumber.coerceAtLeast(0))
+            put("episodeNumber", episodeNumber.coerceAtLeast(0))
+            put("type", cleanType)
+            put("category", cleanType)
+            put("topic", topic.trim().ifBlank { "sanflix_all_users" })
+            put("isManual", isManual)
+            if (expiresAtMillis > 0L) {
+                put("expiresAtMillis", expiresAtMillis)
+            }
+            put("createdAt", FieldValue.serverTimestamp())
+        }
         docRef.set(payload, SetOptions.merge()).await()
     }
+
+    suspend fun deleteExpiredManualNotifications(nowMs: Long = System.currentTimeMillis()): Result<Int> =
+        runFirestoreCatching(OperationType.DELETE, "notifications") { firestore ->
+            val snapshot = firestore.collection("notifications").get().await()
+            val expiredRefs = snapshot.documents.mapNotNull { doc ->
+                val item = parseNotification(doc) ?: return@mapNotNull null
+                if (item.isManualNotification() && item.isExpired(nowMs)) doc.reference else null
+            }
+            if (expiredRefs.isEmpty()) return@runFirestoreCatching 0
+            expiredRefs.chunked(400).forEach { chunk ->
+                val batch = firestore.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                batch.commit().await()
+            }
+            expiredRefs.size
+        }
 
     suspend fun publishOtaRelease(
         latestVersion: String,
@@ -963,6 +1045,39 @@ class SanFlixRepository(
         )
         firestore.collection("admin_config")
             .document("support")
+            .set(payload, SetOptions.merge())
+            .await()
+    }
+
+    suspend fun savePopularNetworks(
+        networks: List<NetworkBrand>
+    ): Result<Unit> = runFirestoreCatching(OperationType.WRITE, "admin_config/popular_networks") { firestore ->
+        val serialized = networks.mapIndexed { idx, net ->
+            mapOf(
+                "id" to net.id.ifBlank { "net_${idx + 1}" },
+                "name" to net.name.trim(),
+                "slug" to net.slug.ifBlank {
+                    net.name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                },
+                "category" to net.tagline.trim().ifBlank { "Global" },
+                "tagline" to net.tagline.trim().ifBlank { "Global" },
+                "accentHex" to net.accentHex.trim().ifBlank { "#E50914" },
+                "tmdbProviderId" to net.tmdbProviderId,
+                "tmdb_provider_id" to net.tmdbProviderId,
+                "logoUrl" to net.logoUrl.trim(),
+                "logo_url" to net.logoUrl.trim(),
+                "icon_url" to net.logoUrl.trim(),
+                "priority" to (if (net.priority > 0) net.priority else idx + 1)
+            )
+        }
+        val payload = mapOf(
+            "app_name" to "SanFlix-Pro",
+            "total_channels" to serialized.size,
+            "channels" to serialized,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        firestore.collection("admin_config")
+            .document("popular_networks")
             .set(payload, SetOptions.merge())
             .await()
     }
@@ -1077,6 +1192,9 @@ class SanFlixRepository(
             streamType = (data["streamType"] as? String).orEmpty().ifBlank { "Auto-Detect (Recommended)" },
             directStreamingMode = (data["directStreamingMode"] as? Boolean) ?: true,
             matureRestricted = (data["matureRestricted"] as? Boolean) ?: false,
+            isPremium = (data["isPremium"] as? Boolean)
+                ?: (data["is_premium"] as? Boolean)
+                ?: genres.any { it.equals("Premium", ignoreCase = true) },
             seasonsCount = (data["seasonsCount"] as? Number)?.toInt() ?: 1,
             actressIds = actressIds,
             castNames = castNames,
@@ -1145,6 +1263,9 @@ class SanFlixRepository(
                 ?: (data["isLive"] as? Boolean)
                 ?: (data["live_now"] as? Boolean)
                 ?: true,
+            matureRestricted = (data["matureRestricted"] as? Boolean)
+                ?: (data["mature_restricted"] as? Boolean)
+                ?: false,
             published = (data["published"] as? Boolean) ?: true,
             createdAtMillis = createdAtMs
         )
@@ -1213,6 +1334,11 @@ class SanFlixRepository(
                 ?: data["episode_number"] as? Number)?.toInt() ?: 0,
             eventKey = (data["eventKey"] as? String
                 ?: data["event_key"] as? String).orEmpty().ifBlank { doc.id },
+            isManual = (data["isManual"] as? Boolean)
+                ?: (data["is_manual"] as? Boolean)
+                ?: false,
+            expiresAtMillis = (data["expiresAtMillis"] as? Number
+                ?: data["expires_at_millis"] as? Number)?.toLong() ?: 0L,
             createdAt = createdAt
         )
     }

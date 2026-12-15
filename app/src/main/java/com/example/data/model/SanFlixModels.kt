@@ -146,8 +146,31 @@ data class AdminNotificationItem(
     val seasonNumber: Int = 0,
     val episodeNumber: Int = 0,
     val eventKey: String = "",
+    val isManual: Boolean = false,
+    val expiresAtMillis: Long = 0L,
     val createdAt: Timestamp? = null
-)
+) {
+    companion object {
+        const val MANUAL_NOTIFICATION_TTL_MS = 60L * 60L * 1000L // 1 hour
+    }
+}
+
+fun AdminNotificationItem.isManualNotification(): Boolean {
+    return isManual || eventKey.startsWith("manual_", ignoreCase = true)
+}
+
+fun AdminNotificationItem.isExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
+    if (expiresAtMillis > 0L) {
+        return nowMs >= expiresAtMillis
+    }
+    if (isManualNotification()) {
+        val createdMs = createdAt?.toDate()?.time ?: 0L
+        if (createdMs > 0L) {
+            return (nowMs - createdMs) >= AdminNotificationItem.MANUAL_NOTIFICATION_TTL_MS
+        }
+    }
+    return false
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -191,6 +214,7 @@ data class CatalogTitle(
     val streamType: String = "Auto-Detect (Recommended)",
     val directStreamingMode: Boolean = true,
     val matureRestricted: Boolean = false,
+    val isPremium: Boolean = false,
     val seasonsCount: Int = 1,
     val actressIds: List<String> = emptyList(),
     val castNames: List<String> = emptyList(),
@@ -204,6 +228,20 @@ data class CatalogTitle(
     val published: Boolean = true,
     val createdAtMillis: Long = 0L
 )
+
+fun CatalogTitle.isAdult18Plus(): Boolean {
+    if (matureRestricted) return true
+    if (maturityRating.contains("18+", ignoreCase = true)) return true
+    if (genres.any { it.contains("18+", ignoreCase = true) || it.equals("Adult", ignoreCase = true) }) {
+        return true
+    }
+    return false
+}
+
+fun CatalogTitle.isAdminPremiumContent(): Boolean {
+    if (isPremium) return true
+    return genres.any { it.equals("Premium", ignoreCase = true) }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -223,9 +261,18 @@ data class LiveChannel(
     val qualityBadge: String = "HD LIVE",
     val isFeatured: Boolean = false,
     val liveNow: Boolean = true,
+    val matureRestricted: Boolean = false,
     val published: Boolean = true,
     val createdAtMillis: Long = 0L
 )
+
+fun LiveChannel.isAdult18Plus(): Boolean {
+    if (matureRestricted) return true
+    if (category.contains("18+", ignoreCase = true) || category.equals("Adult", ignoreCase = true)) {
+        return true
+    }
+    return false
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -283,7 +330,11 @@ data class NetworkBrand(
     val id: String,
     val name: String,
     val tagline: String,
-    val accentHex: String
+    val accentHex: String,
+    val slug: String = "",
+    val tmdbProviderId: Int? = null,
+    val priority: Int = 0,
+    val logoUrl: String = ""
 )
 
 data class PlaybackRequest(

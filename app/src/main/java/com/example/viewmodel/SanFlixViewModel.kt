@@ -5,6 +5,8 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.ads.UnityAdsUiStatus
+import com.example.ads.UnityRewardedAdManager
 import com.example.data.firebase.SanFlixRepository
 import com.example.data.live.DefaultLiveTvCatalog
 import com.example.data.live.LiveTvFeedRepository
@@ -18,21 +20,26 @@ import com.example.data.model.AdminNotificationItem
 import com.example.data.model.AdminPublishedItem
 import com.example.data.model.AppUpdateConfig
 import com.example.data.model.BrokenLinkReport
+import com.example.data.model.CatalogTaxonomy
 import com.example.data.model.CatalogTitle
 import com.example.data.model.LiveChannel
 import com.example.data.model.MyListEntry
+import com.example.data.model.NetworkBrand
 import com.example.data.model.SupportConfig
 import com.example.data.model.UserProfile
 import com.example.data.model.WatchHistoryEntry
+import com.example.data.model.isExpired
 import com.example.data.tmdb.StreamValidationResult
 import com.example.data.tmdb.TmdbAutoFillResult
 import com.example.data.tmdb.TmdbRepository
 import com.example.notifications.ContentPublishNotificationEngine
 import com.example.notifications.NotificationTopicManager
+import com.example.notifications.PublishNotificationType
 import com.example.notifications.PublishableContentSnapshot
 import com.example.ui.theme.SanFlixThemePreset
 import com.google.firebase.Timestamp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +47,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
@@ -146,6 +154,36 @@ class SanFlixViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = localAdminCms.state.value.supportConfig ?: SupportConfig()
+    )
+
+    // Live TMDB provider logo map (provider_id -> https://image.tmdb.org/t/p/w300<logo_path>)
+    private val _tmdbProviderLogos = MutableStateFlow<Map<Int, String>>(emptyMap())
+
+    // Dynamic Popular Network Channels: Admin-customized (local/Firestore) or 12 defaults, enriched with TMDB logos
+    val popularNetworks: StateFlow<List<NetworkBrand>> = combine(
+        repository.observePopularNetworks()
+            .catch { err ->
+                if (err is CancellationException) throw err
+                Log.w(TAG, "Popular networks listener notice: ${err.message}")
+                emit(null)
+            },
+        localAdminCms.state,
+        _tmdbProviderLogos
+    ) { remote, local, tmdbLogos ->
+        val base = local.popularNetworks ?: remote ?: CatalogTaxonomy.networks
+        base.mapIndexed { idx, net ->
+            val resolvedLogo = net.logoUrl.trim().ifBlank {
+                net.tmdbProviderId?.let { tmdbLogos[it] }.orEmpty()
+            }
+            net.copy(
+                priority = if (net.priority > 0) net.priority else idx + 1,
+                logoUrl = resolvedLogo
+            )
+        }.sortedBy { if (it.priority > 0) it.priority else Int.MAX_VALUE }
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = localAdminCms.state.value.popularNetworks ?: CatalogTaxonomy.networks
     )
 
     private val _cloudMoviesCount = MutableStateFlow(0)
@@ -419,7 +457,15 @@ class SanFlixViewModel(
             initialValue = emptyList()
         )
 
-    // Live Admin Alerts Feed merged with local Admin Studio alerts
+    // 1-minute ticker so expired manual notifications disappear automatically right after 1 hour
+    private val notificationExpiryClockFlow = flow {
+        while (true) {
+            emit(System.currentTimeMillis())
+            delay(60_000L)
+        }
+    }
+
+    // Live Admin Alerts Feed merged with local Admin Studio alerts (auto-hides expired manual alerts after 1 hour)
     val notifications: StateFlow<List<AdminNotificationItem>> = combine(
         repository.observeNotifications()
             .catch { err ->
@@ -427,18 +473,21 @@ class SanFlixViewModel(
                 Log.w(TAG, "Notifications listener error: ${err.message}")
                 emit(emptyList())
             },
-        localAdminCms.state
-    ) { remote, localCms ->
+        localAdminCms.state,
+        notificationExpiryClockFlow
+    ) { remote, localCms, nowMs ->
         val byId = LinkedHashMap<String, AdminNotificationItem>()
-        for (item in remote) byId[item.id] = item
+        for (item in remote) {
+            if (!item.isExpired(nowMs)) byId[item.id] = item
+        }
         for (item in localCms.notifications) {
-            if (!byId.containsKey(item.id)) byId[item.id] = item
+            if (!item.isExpired(nowMs) && !byId.containsKey(item.id)) byId[item.id] = item
         }
         byId.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = localAdminCms.state.value.notifications
+        initialValue = localAdminCms.state.value.notifications.filterNot { it.isExpired() }
     )
 
     // Unread indicator for Home Top Bar Notification Bell
@@ -524,6 +573,34 @@ class SanFlixViewModel(
             syncPendingLocalItemsToFirebase()
         }
         refreshDynamicLiveFeeds()
+        startManualNotificationAutoCleanup()
+        refreshTmdbProviderLogos()
+    }
+
+    private fun refreshTmdbProviderLogos() {
+        viewModelScope.launch {
+            val savedKey = runCatching { localPrefs.preferencesFlow.first().tmdbApiKeyOverride }
+                .getOrDefault(localPreferences.value.tmdbApiKeyOverride)
+            val fetched = runCatching {
+                tmdbRepository.fetchWatchProviderLogos(region = "IN", runtimeApiKey = savedKey)
+            }.getOrDefault(emptyMap())
+            if (fetched.isNotEmpty()) {
+                _tmdbProviderLogos.value = fetched
+            }
+        }
+    }
+
+    private fun startManualNotificationAutoCleanup() {
+        viewModelScope.launch {
+            while (true) {
+                val nowMs = System.currentTimeMillis()
+                runCatching { localAdminCms.pruneExpiredNotifications(nowMs) }
+                if (isAdminUser && isFirebaseConfigured) {
+                    runCatching { repository.deleteExpiredManualNotifications(nowMs) }
+                }
+                delay(60_000L)
+            }
+        }
     }
 
     fun refreshDynamicLiveFeeds() {
@@ -907,7 +984,7 @@ class SanFlixViewModel(
             tags = category.split(",").map { it.trim() }.filter { it.isNotEmpty() },
             language = language,
             server1Url = streamUrl,
-            isPremium = quality.contains("4K", ignoreCase = true) || quality.contains("HDR", ignoreCase = true),
+            isPremium = category.split(",").any { it.trim().equals("Premium", ignoreCase = true) },
             isFeatured = isFeatured,
             isLive = isLive,
             autoPushAlert = autoPushAlert
@@ -952,10 +1029,21 @@ class SanFlixViewModel(
         onResult: (Boolean, String) -> Unit
     ) {
         viewModelScope.launch {
+            val cleanGameId = unityGameId.trim()
+            val cleanRewarded = UnityRewardedAdManager.sanitizePlacementId(
+                raw = rewardedPlacementId,
+                effectiveGameId = cleanGameId,
+                defaultPlacement = UnityAdsUiStatus.DEFAULT_REWARDED_PLACEMENT
+            )
+            val cleanInterstitial = UnityRewardedAdManager.sanitizePlacementId(
+                raw = interstitialPlacementId,
+                effectiveGameId = cleanGameId,
+                defaultPlacement = UnityAdsUiStatus.DEFAULT_INTERSTITIAL_PLACEMENT
+            )
             val cleanConfig = AdminAdsConfig(
-                unityGameId = unityGameId.trim(),
-                rewardedPlacementId = rewardedPlacementId.trim(),
-                interstitialPlacementId = interstitialPlacementId.trim(),
+                unityGameId = cleanGameId,
+                rewardedPlacementId = cleanRewarded,
+                interstitialPlacementId = cleanInterstitial,
                 enableRealAds = enableRealAds,
                 updatedAt = Timestamp.now()
             )
@@ -963,9 +1051,9 @@ class SanFlixViewModel(
             val syncedCloud = if (isAdminUser && isFirebaseConfigured) {
                 repository.saveAdminAdsConfig(
                     enableRealAds = enableRealAds,
-                    unityGameId = unityGameId,
-                    rewardedPlacementId = rewardedPlacementId,
-                    interstitialPlacementId = interstitialPlacementId
+                    unityGameId = cleanGameId,
+                    rewardedPlacementId = cleanRewarded,
+                    interstitialPlacementId = cleanInterstitial
                 ).isSuccess
             } else {
                 false
@@ -987,23 +1075,60 @@ class SanFlixViewModel(
         onResult: (Boolean, String) -> Unit
     ) {
         viewModelScope.launch {
+            val nowMs = System.currentTimeMillis()
+            val expiresAtMillis = nowMs + AdminNotificationItem.MANUAL_NOTIFICATION_TTL_MS
+            val uniqueEventKey = "manual_$nowMs"
             val syncedCloud = if (isAdminUser && isFirebaseConfigured) {
                 repository.publishAdminNotification(
                     title = title,
                     message = message,
                     posterUrl = posterUrl,
                     targetContentId = targetContentId,
-                    type = type
+                    type = type,
+                    eventKey = uniqueEventKey,
+                    isManual = true,
+                    expiresAtMillis = expiresAtMillis
                 ).isSuccess
             } else {
                 false
             }
             if (!syncedCloud) {
-                localAdminCms.addNotification(title, message, posterUrl, targetContentId, type)
+                localAdminCms.addNotification(
+                    title = title,
+                    message = message,
+                    posterUrl = posterUrl,
+                    targetContentId = targetContentId,
+                    type = type,
+                    eventKey = uniqueEventKey,
+                    isManual = true,
+                    expiresAtMillis = expiresAtMillis
+                )
             }
+
+            // Deliver immediately on this device with unique event key so manual broadcasts always pop
+            val ctx = appContext
+            if (ctx != null && NotificationTopicManager.hasNotificationPermission(ctx)) {
+                val claimed = localPrefs.tryClaimNotifiedEventKey(uniqueEventKey)
+                if (claimed) {
+                    val notificationId = (nowMs and 0x7FFFFFFF).toInt().coerceAtLeast(1)
+                    val deepLinkType = ContentPublishNotificationEngine.resolveDeepLinkType(type)
+                    NotificationTopicManager.showYouTubeStyleAlert(
+                        context = ctx.applicationContext,
+                        notificationId = notificationId,
+                        title = title.ifBlank { "SanFlix Pro" },
+                        body = message.ifBlank { "New alert from SanFlix Pro." },
+                        posterUrl = posterUrl,
+                        deepLinkType = deepLinkType,
+                        targetId = targetContentId,
+                        eventKey = uniqueEventKey
+                    )
+                }
+            }
+
             onResult(
                 true,
-                if (syncedCloud) "Alert broadcast sent to Firebase" else "Alert saved & queued"
+                if (syncedCloud) "Alert broadcast sent to Firebase (auto-deletes in 1 hr)"
+                else "Alert saved & queued (auto-deletes in 1 hr)"
             )
         }
     }
@@ -1087,6 +1212,173 @@ class SanFlixViewModel(
             onResult(
                 true,
                 if (syncedCloud) "TikTok support saved to Firebase" else "TikTok support saved"
+            )
+        }
+    }
+
+    private suspend fun persistPopularNetworksList(list: List<NetworkBrand>): Boolean {
+        val normalized = list
+            .sortedBy { if (it.priority > 0) it.priority else Int.MAX_VALUE }
+            .mapIndexed { idx, net ->
+                val cleanName = net.name.trim()
+                val cleanSlug = net.slug.trim().ifBlank {
+                    cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                }
+                net.copy(
+                    id = net.id.trim().ifBlank { "net_${System.currentTimeMillis()}_${idx + 1}" },
+                    name = cleanName,
+                    tagline = net.tagline.trim().ifBlank { "Global" },
+                    accentHex = net.accentHex.trim().ifBlank { "#E50914" },
+                    slug = cleanSlug,
+                    priority = idx + 1,
+                    logoUrl = net.logoUrl.trim()
+                )
+            }
+        localAdminCms.savePopularNetworks(normalized)
+        return if (isAdminUser && isFirebaseConfigured) {
+            repository.savePopularNetworks(normalized).isSuccess
+        } else {
+            false
+        }
+    }
+
+    fun savePopularNetwork(
+        network: NetworkBrand,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val cleanName = network.name.trim()
+            if (cleanName.isBlank()) {
+                onResult(false, "Channel name is required")
+                return@launch
+            }
+            val current = popularNetworks.value.toMutableList()
+            val existingIdx = current.indexOfFirst { it.id == network.id && network.id.isNotBlank() }
+            val resolvedLogo = network.logoUrl.trim().ifBlank {
+                network.tmdbProviderId?.let { _tmdbProviderLogos.value[it] }.orEmpty()
+            }
+            val updatedItem = network.copy(
+                id = network.id.trim().ifBlank { "net_${System.currentTimeMillis()}" },
+                name = cleanName,
+                tagline = network.tagline.trim().ifBlank { "Global" },
+                accentHex = network.accentHex.trim().ifBlank { "#E50914" },
+                slug = network.slug.trim().ifBlank {
+                    cleanName.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
+                },
+                priority = if (network.priority > 0) network.priority else (current.size + 1),
+                logoUrl = resolvedLogo
+            )
+            if (existingIdx >= 0) {
+                current[existingIdx] = updatedItem
+            } else {
+                current.add(updatedItem)
+            }
+            val syncedCloud = persistPopularNetworksList(current)
+            val verb = if (existingIdx >= 0) "Updated" else "Added"
+            onResult(
+                true,
+                if (syncedCloud) "$verb \"$cleanName\" & synced to Firebase" else "$verb \"$cleanName\""
+            )
+        }
+    }
+
+    fun deletePopularNetwork(
+        networkId: String,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val current = popularNetworks.value
+            val target = current.firstOrNull { it.id == networkId }
+            val remaining = current.filterNot { it.id == networkId }
+            val syncedCloud = persistPopularNetworksList(remaining)
+            val label = target?.name ?: "Channel"
+            onResult(
+                true,
+                if (syncedCloud) "Deleted \"$label\" from Firebase" else "Deleted \"$label\""
+            )
+        }
+    }
+
+    fun movePopularNetwork(
+        networkId: String,
+        moveUp: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val list = popularNetworks.value.toMutableList()
+            val idx = list.indexOfFirst { it.id == networkId }
+            if (idx < 0) return@launch
+            val swapIdx = if (moveUp) idx - 1 else idx + 1
+            if (swapIdx !in list.indices) return@launch
+            val tmp = list[idx]
+            list[idx] = list[swapIdx]
+            list[swapIdx] = tmp
+            val reindexed = list.mapIndexed { i, item -> item.copy(priority = i + 1) }
+            val syncedCloud = persistPopularNetworksList(reindexed)
+            onResult(
+                true,
+                if (syncedCloud) "Channel order saved to Firebase" else "Channel order updated"
+            )
+        }
+    }
+
+    fun syncPopularNetworkLogosFromTmdb(
+        overrideApiKey: String = "",
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val cleanOverride = overrideApiKey.trim()
+            if (cleanOverride.isNotEmpty()) {
+                localPrefs.setTmdbApiKeyOverride(cleanOverride)
+            }
+            val effectiveKey = cleanOverride.ifBlank {
+                runCatching { localPrefs.preferencesFlow.first().tmdbApiKeyOverride }
+                    .getOrDefault(localPreferences.value.tmdbApiKeyOverride)
+            }
+            if (!tmdbRepository.isConfigured(effectiveKey)) {
+                onResult(false, "Enter your TMDB API Key first to auto-fetch official logos")
+                return@launch
+            }
+            val fetched = runCatching {
+                tmdbRepository.fetchWatchProviderLogos(region = "IN", runtimeApiKey = effectiveKey)
+            }.getOrDefault(emptyMap())
+            if (fetched.isEmpty()) {
+                onResult(false, "Could not fetch TMDB provider logos. Check API key or network.")
+                return@launch
+            }
+            _tmdbProviderLogos.value = fetched
+            var updatedCount = 0
+            val updatedList = popularNetworks.value.map { net ->
+                val tmdbLogo = net.tmdbProviderId?.let { fetched[it] }
+                if (!tmdbLogo.isNullOrBlank()) {
+                    updatedCount++
+                    net.copy(logoUrl = tmdbLogo)
+                } else {
+                    net
+                }
+            }
+            val syncedCloud = persistPopularNetworksList(updatedList)
+            onResult(
+                true,
+                if (syncedCloud) "Synced $updatedCount official TMDB logos to Firebase"
+                else "Synced $updatedCount official TMDB logos"
+            )
+        }
+    }
+
+    fun resetPopularNetworksToDefaults(
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val logos = _tmdbProviderLogos.value
+            val defaults = CatalogTaxonomy.networks.map { net ->
+                val logo = net.tmdbProviderId?.let { logos[it] }.orEmpty()
+                net.copy(logoUrl = logo)
+            }
+            val syncedCloud = persistPopularNetworksList(defaults)
+            onResult(
+                true,
+                if (syncedCloud) "Restored 12 default channels to Firebase" else "Restored 12 default channels"
             )
         }
     }
@@ -1198,8 +1490,10 @@ class SanFlixViewModel(
                 assignedDocId = cloudDocId
             )
 
-            // Automatic notification on successful publish (zero manual step required;
-            // drafts and plain edits of existing movies/channels/metadata return null)
+            // Automatic notification on EVERY published upload when Auto-Push Alert is enabled.
+            // Falls back to building a fresh alert for the collection if Admin explicitly re-publishes
+            // with Auto-Push enabled, and stamps a unique timestamped eventKey + notificationId so
+            // consecutive uploads (2nd, 3rd, 4th...) ALWAYS fire a fresh notification without collapsing.
             val afterSnapshot = PublishableContentSnapshot(
                 title = pkg.title.trim(),
                 published = pkg.published,
@@ -1207,11 +1501,31 @@ class SanFlixViewModel(
                 seasonsCount = pkg.seasonsCount,
                 episodes = pkg.episodes
             )
-            val autoAlert = ContentPublishNotificationEngine.detectPublishEvent(
+            val detectedAlert = ContentPublishNotificationEngine.detectPublishEvent(
                 collection = pkg.collection,
                 docId = finalDocId,
                 before = beforeSnapshot,
                 after = afterSnapshot
+            )
+            val baseAlert = detectedAlert ?: if (pkg.autoPushAlert && pkg.published && afterSnapshot.title.isNotEmpty()) {
+                val fallbackType = when (pkg.collection.trim().lowercase()) {
+                    "live_tv" -> PublishNotificationType.NEW_LIVE_TV
+                    "web_series" -> PublishNotificationType.NEW_SERIES
+                    else -> PublishNotificationType.NEW_MOVIE
+                }
+                ContentPublishNotificationEngine.buildAlertForType(
+                    type = fallbackType,
+                    contentName = afterSnapshot.title,
+                    targetId = finalDocId,
+                    posterUrl = afterSnapshot.posterUrl
+                )
+            } else {
+                null
+            }
+
+            val publishStamp = System.currentTimeMillis()
+            val autoAlert = baseAlert?.copy(
+                eventKey = "${baseAlert.eventKey}_$publishStamp"
             )
 
             var nativeAlertPosted = false
@@ -1226,7 +1540,9 @@ class SanFlixViewModel(
                         seasonNumber = autoAlert.seasonNumber,
                         episodeNumber = autoAlert.episodeNumber,
                         eventKey = autoAlert.eventKey,
-                        topic = autoAlert.type.topic
+                        topic = autoAlert.type.topic,
+                        isManual = false,
+                        expiresAtMillis = 0L
                     )
                 } else {
                     localAdminCms.addNotification(
@@ -1237,19 +1553,23 @@ class SanFlixViewModel(
                         type = autoAlert.type.categoryCode,
                         seasonNumber = autoAlert.seasonNumber,
                         episodeNumber = autoAlert.episodeNumber,
-                        eventKey = autoAlert.eventKey
+                        eventKey = autoAlert.eventKey,
+                        isManual = false,
+                        expiresAtMillis = 0L
                     )
                 }
 
-                // Trigger native Android notification immediately on publish (with strict dedup claim
-                // so the live Firestore listener will never fire a duplicate for the same upload).
+                // Trigger native Android notification immediately on publish (with unique ID +
+                // strict dedup claim so the live Firestore listener never fires a duplicate for
+                // this exact upload, while every subsequent upload fires cleanly).
                 val ctx = appContext
                 if (ctx != null && NotificationTopicManager.hasNotificationPermission(ctx)) {
                     val claimed = localPrefs.tryClaimNotifiedEventKey(autoAlert.eventKey)
                     if (claimed) {
+                        val uniqueNotificationId = (publishStamp and 0x7FFFFFFF).toInt().coerceAtLeast(1)
                         nativeAlertPosted = NotificationTopicManager.showYouTubeStyleAlert(
                             context = ctx.applicationContext,
-                            notificationId = autoAlert.eventKey.hashCode(),
+                            notificationId = uniqueNotificationId,
                             title = autoAlert.title,
                             body = autoAlert.message,
                             posterUrl = autoAlert.posterUrl,
@@ -1332,7 +1652,7 @@ class SanFlixViewModel(
                     download1080p = item.download1080p,
                     downloadHdr = item.downloadHdr,
                     directStreamingMode = item.directStreamingMode,
-                    isPremium = item.qualityBadge.contains("4K", ignoreCase = true),
+                    isPremium = item.isPremium || item.genres.any { it.equals("Premium", ignoreCase = true) },
                     matureRestricted = item.matureRestricted,
                     isFeatured = item.featuredHero,
                     isLive = item.isLive,

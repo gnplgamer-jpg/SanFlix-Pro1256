@@ -72,8 +72,12 @@ import androidx.compose.ui.zIndex
 import com.example.data.model.ActressProfile
 import com.example.data.model.CatalogTitle
 import com.example.data.model.LiveChannel
+import com.example.data.model.CatalogTaxonomy
 import com.example.data.model.MyListEntry
+import com.example.data.model.NetworkBrand
 import com.example.data.model.WatchHistoryEntry
+import com.example.data.model.isAdminPremiumContent
+import com.example.data.model.isAdult18Plus
 import com.example.ui.components.AdultHubPinDialog
 import com.example.util.ContentSuggestionEngine
 import java.util.Locale
@@ -83,6 +87,7 @@ fun HomeScreen(
     titles: List<CatalogTitle>,
     liveChannels: List<LiveChannel>,
     actresses: List<ActressProfile>,
+    popularNetworks: List<NetworkBrand> = CatalogTaxonomy.networks,
     continueWatching: List<WatchHistoryEntry>,
     myList: List<MyListEntry>,
     recentSearches: List<String> = emptyList(),
@@ -203,7 +208,13 @@ fun HomeScreen(
     }
 
     val gridResults = remember(languageFiltered, searchQuery, selectedCategory) {
-        var list = languageFiltered
+        val cat = selectedCategory
+        val basePool = when (cat) {
+            "Premium" -> languageFiltered.filter { it.isSanFlixPro }
+            "🔥 18+ Hub" -> languageFiltered.filter { it.isAdult18Plus }
+            else -> languageFiltered.filter { !it.isSanFlixPro && !it.isAdult18Plus }
+        }
+        var list = basePool
         if (searchQuery.isNotBlank()) {
             list = list.filter {
                 it.title.contains(searchQuery, ignoreCase = true) ||
@@ -211,10 +222,8 @@ fun HomeScreen(
                     it.castCrew.contains(searchQuery, ignoreCase = true)
             }
         }
-        val cat = selectedCategory
-        if (cat != null && cat != "All") {
+        if (cat != null && cat != "All" && cat != "Premium" && cat != "🔥 18+ Hub") {
             list = when {
-                cat == "Premium" -> list.filter { it.isSanFlixPro }
                 cat == "Recent" -> list.reversed()
                 cat.startsWith("Actress: ") -> {
                     val name = cat.removePrefix("Actress: ").trim()
@@ -225,9 +234,20 @@ fun HomeScreen(
                 }
                 else -> {
                     val key = cat.replace("🔥 ", "").trim()
-                    list.filter {
-                        it.categoryRail.contains(key, ignoreCase = true) ||
-                            it.title.contains(key, ignoreCase = true)
+                    val aliases = when (key.lowercase()) {
+                        "prime video" -> listOf("Prime Video", "Prime", "Amazon Prime")
+                        "jiohotstar" -> listOf("JioHotstar", "Hotstar", "JioCinema")
+                        "disney+" -> listOf("Disney+", "Disney")
+                        "max (hbo)" -> listOf("Max (HBO)", "HBO Max", "HBO", "Max")
+                        "apple tv+" -> listOf("Apple TV+", "Apple TV")
+                        "mx player" -> listOf("MX Player", "MXPlayer")
+                        else -> listOf(key)
+                    }
+                    list.filter { item ->
+                        aliases.any { alias ->
+                            item.categoryRail.contains(alias, ignoreCase = true) ||
+                                item.title.contains(alias, ignoreCase = true)
+                        }
                     }
                 }
             }
@@ -235,17 +255,19 @@ fun HomeScreen(
         list
     }
 
-    val spotlightMovies = remember(languageFiltered) {
-        languageFiltered.filter { it.isHighlighted }.ifEmpty { languageFiltered.take(5) }
-    }
-    val continueWatchingItems = remember(languageFiltered) {
-        languageFiltered.filter { it.watchProgress > 0f }
-    }
     val sanFlixProMovies = remember(languageFiltered) {
+        // Strictly ONLY titles explicitly marked as Premium Content by Admin
         languageFiltered.filter { it.isSanFlixPro }
     }
     val standardMovies = remember(languageFiltered) {
-        languageFiltered.filter { !it.isSanFlixPro }.ifEmpty { languageFiltered }
+        // Regular movies & series ONLY — never mix Admin Premium or 18+ Hub titles here
+        languageFiltered.filter { !it.isSanFlixPro && !it.isAdult18Plus }
+    }
+    val spotlightMovies = remember(standardMovies) {
+        standardMovies.filter { it.isHighlighted }.ifEmpty { standardMovies.take(5) }
+    }
+    val continueWatchingItems = remember(standardMovies) {
+        standardMovies.filter { it.watchProgress > 0f }
     }
 
     fun railBy(vararg keys: String): List<HomeMovieItem> = standardMovies.filter { item ->
@@ -256,7 +278,7 @@ fun HomeScreen(
     }
 
     val oldIsGold = remember(standardMovies) { railBy("Old is gold") }
-    val recentlyAdded = remember(languageFiltered) { languageFiltered.take(15) }
+    val recentlyAdded = remember(standardMovies) { standardMovies.take(15) }
     val personalizedFeed = remember(
         titles,
         continueWatching,
@@ -266,10 +288,11 @@ fun HomeScreen(
         watchProgressMap,
         selectedLanguage
     ) {
+        val regularTitles = titles.filter { !it.isAdminPremiumContent() && !it.isAdult18Plus() }
         val baseTitles = if (selectedLanguage == "All Languages") {
-            titles
+            regularTitles
         } else {
-            titles.filter {
+            regularTitles.filter {
                 it.language.contains(selectedLanguage, ignoreCase = true) ||
                     it.genres.any { g -> g.contains(selectedLanguage, ignoreCase = true) }
             }
@@ -295,9 +318,10 @@ fun HomeScreen(
         myList,
         recentInterestTags
     ) {
+        val safeSearchPool = titles.filter { !it.isAdult18Plus() && !it.isAdminPremiumContent() }
         ContentSuggestionEngine.buildSearchSuggestions(
             query = searchQuery,
-            allTitles = titles,
+            allTitles = safeSearchPool,
             recentSearches = recentSearches,
             watchHistory = continueWatching,
             myList = myList,
@@ -305,11 +329,27 @@ fun HomeScreen(
         )
     }
     val popularMovies = remember(standardMovies) { standardMovies.sortedByDescending { it.rating }.take(20) }
-    val latestTrailers = remember(languageFiltered) {
-        languageFiltered.filter { it.hasTrailer }.ifEmpty { languageFiltered.take(10) }
+    val latestTrailers = remember(standardMovies) {
+        standardMovies.filter { it.hasTrailer }.ifEmpty { standardMovies.take(10) }
     }
-    val comingSoon = remember(languageFiltered) { languageFiltered.filter { it.isComingSoon } }
-    val topGlobal = remember(standardMovies) { standardMovies.sortedByDescending { it.rating }.take(10) }
+    val comingSoon = remember(standardMovies) { standardMovies.filter { it.isComingSoon } }
+    // Netflix-style Top 10 ranking: honors explicit #1-#10 ranks first, then elite highest-rated & featured blockbusters
+    fun rankNetflixTop10(source: List<HomeMovieItem>): List<HomeMovieItem> {
+        val comparator = compareBy<HomeMovieItem>(
+            { if (it.topTenRank in 1..10) it.topTenRank else Int.MAX_VALUE },
+            { -it.rating },
+            { if (it.isHighlighted) 0 else 1 },
+            { -it.releaseYear }
+        )
+        val elite = source.filter {
+            it.topTenRank in 1..10 || it.isHighlighted || it.rating >= 7.5
+        }.sortedWith(comparator)
+        val remainder = source.filterNot { item -> elite.any { it.id == item.id } }
+            .sortedWith(comparator)
+        return (elite + remainder).distinctBy { it.id }.take(10)
+    }
+
+    val topGlobal = remember(standardMovies) { rankNetflixTop10(standardMovies) }
 
     val actionList = remember(standardMovies) { railBy("Action") }
     val horrorList = remember(standardMovies) { railBy("Horror") }
@@ -324,10 +364,17 @@ fun HomeScreen(
     val adventureList = remember(standardMovies) { railBy("Adventure") }
     val tvShowsList = remember(standardMovies) { railBy("Show", "Series") }
     val netflixList = remember(standardMovies) { railBy("Netflix") }
-    val primeList = remember(standardMovies) { railBy("Prime") }
-    val altBalajiList = remember(standardMovies) { railBy("AltBalaji") }
+    val primeList = remember(standardMovies) { railBy("Prime Video", "Prime") }
+    val jioHotstarList = remember(standardMovies) { railBy("JioHotstar", "Hotstar", "JioCinema") }
     val sonyLivList = remember(standardMovies) { railBy("SonyLIV") }
-    val mxPlayerList = remember(standardMovies) { railBy("MX Player") }
+    val zee5List = remember(standardMovies) { railBy("ZEE5") }
+    val disneyPlusList = remember(standardMovies) { railBy("Disney+", "Disney") }
+    val maxHboList = remember(standardMovies) { railBy("Max (HBO)", "HBO Max", "HBO", "Max") }
+    val mxPlayerList = remember(standardMovies) { railBy("MX Player", "MXPlayer") }
+    val appleTvList = remember(standardMovies) { railBy("Apple TV+", "Apple TV") }
+    val crunchyrollList = remember(standardMovies) { railBy("Crunchyroll") }
+    val youtubeList = remember(standardMovies) { railBy("YouTube") }
+    val ulluList = remember(standardMovies) { railBy("ULLU") }
 
     val bgColor = HomeDesignColors.BgZinc950
     val textPrimary = HomeDesignColors.TextWhite
@@ -389,6 +436,9 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
+            val displayNetworks = remember(popularNetworks) {
+                popularNetworks.map { it.toHomeNetworkChannelItem() }
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp),
@@ -492,10 +542,10 @@ fun HomeScreen(
                             )
                         }
                     }
-                    if (homeMovies.isNotEmpty()) {
+                    if (homeMovies.isNotEmpty() && displayNetworks.isNotEmpty()) {
                         item(key = "rail_networks") {
                             PopularNetworkChannelsSection(
-                                networks = HomeFallbackData.networks,
+                                networks = displayNetworks,
                                 textPrimary = textPrimary
                             ) { selectedCategory = it }
                         }
@@ -606,11 +656,11 @@ fun HomeScreen(
                         }
                     }
                     val top10GenreRails = listOf(
-                        Triple("Top 10 Action Movies", "💥", HomeDesignColors.Orange500 to actionList),
-                        Triple("Top 10 Horror Movies", "👻", HomeDesignColors.TextZinc500 to horrorList),
-                        Triple("Top 10 Crime Movies", "🕵️", HomeDesignColors.Red800 to crimeList),
-                        Triple("Top 10 Romantic Movies", "💖", HomeDesignColors.Pink500 to romanticList),
-                        Triple("Top 10 Comedy Movies", "😂", HomeDesignColors.Yellow500 to comedyList)
+                        Triple("Top 10 Action Movies", "💥", HomeDesignColors.Orange500 to rankNetflixTop10(actionList)),
+                        Triple("Top 10 Horror Movies", "👻", HomeDesignColors.TextZinc500 to rankNetflixTop10(horrorList)),
+                        Triple("Top 10 Crime Movies", "🕵️", HomeDesignColors.Red800 to rankNetflixTop10(crimeList)),
+                        Triple("Top 10 Romantic Movies", "💖", HomeDesignColors.Pink500 to rankNetflixTop10(romanticList)),
+                        Triple("Top 10 Comedy Movies", "😂", HomeDesignColors.Yellow500 to rankNetflixTop10(comedyList))
                     )
                     top10GenreRails.forEach { (title, emoji, pair) ->
                         if (pair.second.isNotEmpty()) {
@@ -619,7 +669,7 @@ fun HomeScreen(
                                     title = title,
                                     emoji = emoji,
                                     accentColor = pair.first,
-                                    movies = pair.second.take(10),
+                                    movies = pair.second,
                                     myListIds = myListIds,
                                     textPrimary = textPrimary,
                                     isTop10 = true,
@@ -648,9 +698,16 @@ fun HomeScreen(
                         Triple("Anime TV Shows", "✏️", HomeDesignColors.Purple400 to animeList),
                         Triple("Netflix Exclusives", "N", HomeDesignColors.Red600 to netflixList),
                         Triple("Prime Video", "P", HomeDesignColors.Sky500 to primeList),
-                        Triple("AltBalaji Specials", "A", HomeDesignColors.Orange500 to altBalajiList),
-                        Triple("SonyLIV Exclusives", "S", HomeDesignColors.Indigo700 to sonyLivList),
-                        Triple("MX PLAYER Exclusives", "M", HomeDesignColors.Blue600 to mxPlayerList)
+                        Triple("JioHotstar Originals", "JH", HomeDesignColors.Blue500 to jioHotstarList),
+                        Triple("SonyLIV Exclusives", "S", HomeDesignColors.Yellow500 to sonyLivList),
+                        Triple("ZEE5 Specials", "Z5", HomeDesignColors.Purple500 to zee5List),
+                        Triple("Disney+ Magic", "D+", HomeDesignColors.Blue600 to disneyPlusList),
+                        Triple("Max (HBO) Originals", "M", HomeDesignColors.Indigo700 to maxHboList),
+                        Triple("MX Player Exclusives", "MX", HomeDesignColors.Blue600 to mxPlayerList),
+                        Triple("Apple TV+ Originals", "tv+", HomeDesignColors.TextZinc400 to appleTvList),
+                        Triple("Crunchyroll Anime", "C", HomeDesignColors.Orange500 to crunchyrollList),
+                        Triple("YouTube Originals", "▶", HomeDesignColors.Red600 to youtubeList),
+                        Triple("ULLU Web Series", "U", HomeDesignColors.Pink500 to ulluList)
                     )
                     genreRails.forEach { (title, emoji, pair) ->
                         if (pair.second.isNotEmpty()) {
@@ -662,7 +719,15 @@ fun HomeScreen(
                                     movies = pair.second,
                                     myListIds = myListIds,
                                     textPrimary = textPrimary,
-                                    onSeeAll = { selectedCategory = title.split(" ").first() },
+                                    onSeeAll = {
+                                        selectedCategory = when {
+                                            title.startsWith("Prime Video") -> "Prime Video"
+                                            title.startsWith("Max (HBO)") -> "Max (HBO)"
+                                            title.startsWith("MX Player") -> "MX Player"
+                                            title.startsWith("Apple TV+") -> "Apple TV+"
+                                            else -> title.split(" ").first()
+                                        }
+                                    },
                                     onMovieClick = handleMovieClick,
                                     onToggleMyList = handleToggleMyList
                                 )

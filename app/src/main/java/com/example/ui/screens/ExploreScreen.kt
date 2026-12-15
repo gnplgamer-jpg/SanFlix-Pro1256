@@ -77,6 +77,9 @@ import com.example.data.model.CatalogTaxonomy
 import com.example.data.model.CatalogTitle
 import com.example.data.model.MyListEntry
 import com.example.data.model.WatchHistoryEntry
+import com.example.data.model.NetworkBrand
+import com.example.data.model.isAdminPremiumContent
+import com.example.data.model.isAdult18Plus
 import com.example.ui.components.NetworkBrandTile
 import com.example.ui.components.SanFlixPosterImage
 import com.example.ui.theme.OutfitFontFamily
@@ -87,6 +90,7 @@ import java.util.Locale
 @Composable
 fun ExploreScreen(
     titles: List<CatalogTitle>,
+    popularNetworks: List<NetworkBrand> = CatalogTaxonomy.networks,
     searchQuery: String,
     selectedChip: String,
     selectedNetwork: String?,
@@ -144,7 +148,12 @@ fun ExploreScreen(
         selectedActress != null
 
     val filtered = remember(titles, searchQuery, selectedChip, selectedNetwork, selectedActress) {
-        titles.filter { item ->
+        val pool = if (selectedChip.equals("Premium", ignoreCase = true)) {
+            titles.filter { it.isAdminPremiumContent() }
+        } else {
+            titles.filter { !it.isAdminPremiumContent() && !it.isAdult18Plus() }
+        }
+        pool.filter { item ->
             val matchesQuery = searchQuery.isBlank() ||
                 item.title.contains(searchQuery, ignoreCase = true) ||
                 item.language.contains(searchQuery, ignoreCase = true) ||
@@ -153,6 +162,7 @@ fun ExploreScreen(
                 item.castNames.any { it.contains(searchQuery, ignoreCase = true) }
 
             val matchesChip = selectedChip == "All Languages" ||
+                selectedChip.equals("Premium", ignoreCase = true) ||
                 item.language.equals(selectedChip, ignoreCase = true) ||
                 item.genres.any { it.equals(selectedChip, ignoreCase = true) }
 
@@ -175,9 +185,10 @@ fun ExploreScreen(
         myList,
         recentInterestTags
     ) {
+        val safeExplorePool = titles.filter { !it.isAdminPremiumContent() && !it.isAdult18Plus() }
         ContentSuggestionEngine.buildSearchSuggestions(
             query = searchQuery,
-            allTitles = titles,
+            allTitles = safeExplorePool,
             recentSearches = recentSearches,
             watchHistory = watchHistory,
             myList = myList,
@@ -636,7 +647,7 @@ fun ExploreScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(CatalogTaxonomy.networks, key = { it.id }) { network ->
+                items(popularNetworks, key = { it.id }) { network ->
                     val isSelected = selectedNetwork.equals(network.name, ignoreCase = true)
                     NetworkBrandTile(
                         brand = network,

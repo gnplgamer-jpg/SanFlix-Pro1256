@@ -71,7 +71,9 @@ import kotlinx.coroutines.launch
 private val QUICK_ADD_TAGS = listOf(
     "Bollywood", "Hollywood", "South Indian", "Tollywood", "Bhojpuri",
     "TV Show", "Serial", "Romantic", "Horror", "Action", "Thriller", "Sci-Fi",
-    "Crime", "Comedy", "Anime", "NETFLIX", "PRIME VIDEO", "Kids"
+    "Crime", "Comedy", "Anime", "Kids",
+    "Netflix", "Prime Video", "JioHotstar", "SonyLIV", "ZEE5", "Disney+",
+    "Max (HBO)", "MX Player", "Apple TV+", "Crunchyroll", "YouTube", "ULLU"
 )
 
 private val MEDIA_FORMAT_OPTIONS = listOf(
@@ -1320,6 +1322,7 @@ internal fun AdminContentInjectorTab(
                                 server3Url = ""
                                 server4Url = ""
                                 episodes = emptyList()
+                                autoPushAlert = true
                                 previewUrl = null
                                 previewLabel = null
                             }
@@ -1743,7 +1746,7 @@ internal fun AdminPublishedItem.toContentPackage(editMode: Boolean): AdminConten
         download720p = download720p,
         download1080p = download1080p,
         downloadHdr = downloadHdr,
-        isPremium = quality.contains("4K", ignoreCase = true) || parsedTags.any { it.equals("Premium", true) },
+        isPremium = parsedTags.any { it.equals("Premium", ignoreCase = true) },
         isMatureLive = collection == "live_tv" && matureRestricted,
         isFeatured = isFeatured,
         isLive = isLive,
