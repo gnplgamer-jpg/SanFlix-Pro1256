@@ -1,0 +1,919 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>SanFlix-Pro • Profile</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@700;800;900&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --crimson: #E50914;
+      --crimson-bright: #FF3B47;
+      --pitch-black: #000000;
+      --surface: #0E0E12;
+      --border-subtle: rgba(255, 255, 255, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    html, body {
+      background-color: #000000;
+      color: #FFFFFF;
+      font-family: 'Inter', sans-serif;
+      overflow-x: hidden;
+      min-height: 100dvh;
+    }
+
+    .font-display {
+      font-family: 'Outfit', sans-serif;
+    }
+
+    /* Ambient Crimson Studio Glow (Automatically dims in Lite Mode) */
+    .ambient-aura {
+      background: radial-gradient(circle at 50% 0%, rgba(229, 9, 20, 0.24) 0%, rgba(120, 0, 8, 0.06) 45%, rgba(0, 0, 0, 0) 75%);
+      transition: opacity 0.5s ease, transform 0.5s ease;
+    }
+
+    body.lite-active .ambient-aura {
+      opacity: 0.12 !important;
+      transform: scale(0.9);
+    }
+
+    /* Dark Glass Card Surface */
+    .glass-card {
+      background: linear-gradient(165deg, rgba(22, 22, 28, 0.85) 0%, rgba(11, 11, 14, 0.94) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.075);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease, box-shadow 0.25s ease, backdrop-filter 0.35s ease;
+    }
+
+    body.lite-active .glass-card {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+      background: #0D0D10 !important;
+      box-shadow: none !important;
+    }
+
+    .tap-scale:active {
+      transform: scale(0.97);
+    }
+
+    /* Staggered Entrance Animations */
+    @keyframes slideUpFade {
+      0% {
+        opacity: 0;
+        transform: translateY(16px) scale(0.98);
+      }
+      100% {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .stagger-1 { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.05s; opacity: 0; }
+    .stagger-2 { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.12s; opacity: 0; }
+    .stagger-3 { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.19s; opacity: 0; }
+    .stagger-4 { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.26s; opacity: 0; }
+    .stagger-5 { animation: slideUpFade 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards 0.33s; opacity: 0; }
+
+    /* Rotating Avatar Crimson Ring */
+    @keyframes ringSpin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .avatar-ring-glow {
+      background: conic-gradient(from 0deg, #E50914, #FF5A65, #4A0004, #E50914);
+      animation: ringSpin 6s linear infinite;
+    }
+
+    body.lite-active .avatar-ring-glow {
+      animation: none !important;
+      background: #E50914 !important;
+    }
+
+    /* Spring Toggle Switch */
+    .toggle-track {
+      width: 50px;
+      height: 28px;
+      border-radius: 9999px;
+      background: #1E1E24;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      position: relative;
+      transition: background 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .toggle-track.active-crimson {
+      background: linear-gradient(135deg, #FF2E3B 0%, #E50914 60%, #990008 100%);
+      border-color: rgba(255, 120, 130, 0.45);
+      box-shadow: 0 0 18px rgba(229, 9, 20, 0.5);
+    }
+
+    .toggle-track.active-kids {
+      background: linear-gradient(135deg, #10B981 0%, #059669 100%);
+      border-color: rgba(110, 231, 183, 0.45);
+      box-shadow: 0 0 18px rgba(16, 185, 129, 0.42);
+    }
+
+    .toggle-thumb {
+      width: 22px;
+      height: 22px;
+      border-radius: 9999px;
+      background: #FFFFFF;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+      transition: transform 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+
+    .toggle-track.active-crimson .toggle-thumb,
+    .toggle-track.active-kids .toggle-thumb {
+      transform: translateX(22px);
+    }
+
+    /* Bottom Sheet Modal Animation */
+    .sheet-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.3s ease;
+    }
+
+    .sheet-backdrop.open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .sheet-panel {
+      transform: translateY(100%);
+      transition: transform 0.38s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    .sheet-backdrop.open .sheet-panel {
+      transform: translateY(0);
+    }
+
+    /* PIN Error Shake */
+    @keyframes pinShake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-8px); }
+      40%, 80% { transform: translateX(8px); }
+    }
+
+    .shake-error {
+      animation: pinShake 0.36s ease-in-out;
+    }
+
+    /* Subtle Pulse */
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.82); }
+    }
+
+    .live-dot {
+      animation: pulseDot 1.8s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="bg-black text-white flex justify-center">
+
+  <!-- Ambient Top Studio Aura -->
+  <div class="ambient-aura fixed top-0 left-0 right-0 h-80 pointer-events-none z-0"></div>
+
+  <!-- Mobile App Container -->
+  <div class="relative z-10 w-full max-w-md min-h-dvh flex flex-col pb-24">
+
+    <!-- 1. TOP APP BAR -->
+    <header class="sticky top-0 z-30 px-4 py-3.5 flex items-center justify-between bg-black/80 backdrop-blur-xl border-b border-white/[0.06]">
+      <div class="flex items-center gap-2.5">
+        <!-- Metallic Crimson 'S' Play Emblem (Exact Brand Mark) -->
+        <div class="w-9 h-9 rounded-xl overflow-hidden flex items-center justify-center shadow-[0_0_16px_rgba(229,9,20,0.45)]">
+          <svg viewBox="0 0 240 240" class="w-full h-full" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="miniFrame" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#FF6B75" />
+                <stop offset="50%" stop-color="#E50914" />
+                <stop offset="100%" stop-color="#5E0005" />
+              </linearGradient>
+              <linearGradient id="miniS" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#990008" />
+                <stop offset="50%" stop-color="#FF4754" />
+                <stop offset="100%" stop-color="#E50914" />
+              </linearGradient>
+            </defs>
+            <rect x="4" y="4" width="232" height="232" rx="52" fill="#000000" />
+            <rect x="10" y="10" width="220" height="220" rx="48" fill="none" stroke="url(#miniFrame)" stroke-width="6" />
+            <path d="M 188 43 C 150 40, 90 39, 64 55 C 40 70, 42 105, 74 118 C 86 123, 97 126, 104 128 C 80 113, 76 86, 100 76 C 124 66, 160 70, 176 66 C 184 63, 190 53, 188 43 Z" fill="url(#miniS)" />
+            <path d="M 52 196 C 90 198, 150 200, 176 183 C 200 167, 199 131, 166 117 C 152 111, 140 108, 132 106 C 158 121, 163 150, 138 161 C 114 172, 78 167, 62 172 C 54 175, 49 186, 52 196 Z" fill="url(#miniS)" />
+            <path d="M 102 89 C 102 85.2, 106.5 83, 109.8 85 L 154 113.2 C 157.2 115.2, 157.2 119.8, 154 121.8 L 109.8 150 C 106.5 152, 102 149.8, 102 146 Z" fill="#FFFFFF" />
+          </svg>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="font-display font-black text-lg tracking-wide text-white">SanFlix</span>
+          <span class="px-1.5 py-0.5 text-[10px] font-extrabold tracking-widest rounded bg-[#E50914] text-white">PRO</span>
+        </div>
+      </div>
+
+      <!-- Dynamic Active Mode Badges -->
+      <div class="flex items-center gap-1.5">
+        <span id="badge-lite" class="hidden items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase bg-amber-500/15 text-amber-300 border border-amber-400/30 shadow-[0_0_12px_rgba(245,158,11,0.25)]">
+          ⚡ LITE
+        </span>
+        <span id="badge-kids" class="hidden items-center gap-1 px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 shadow-[0_0_12px_rgba(16,185,129,0.25)]">
+          🧸 KIDS
+        </span>
+      </div>
+    </header>
+
+    <!-- Main Scrollable Content -->
+    <main class="px-4 pt-4 space-y-4">
+
+      <!-- 2. ANIMATED PROFILE HEADER CARD (Guest Mode + Optional Google Sign-In) -->
+      <section class="stagger-1 glass-card rounded-3xl p-5 relative overflow-hidden">
+        <!-- Subtle Top Corner Glow -->
+        <div class="absolute -top-14 -right-14 w-36 h-36 rounded-full bg-[#E50914]/15 blur-2xl pointer-events-none"></div>
+
+        <div class="flex items-center gap-4">
+          <!-- Avatar with Animated Crimson Ring -->
+          <div class="relative w-16 h-16 rounded-full p-[2.5px] flex-shrink-0">
+            <div class="avatar-ring-glow absolute inset-0 rounded-full"></div>
+            <div id="avatar-inner" class="relative w-full h-full rounded-full bg-[#121216] flex items-center justify-center overflow-hidden">
+              <!-- Default Guest Icon -->
+              <svg id="guest-avatar-svg" class="w-8 h-8 text-neutral-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+              </svg>
+              <!-- Signed-In Initials Avatar -->
+              <span id="user-initials" class="hidden font-display font-black text-xl text-white tracking-wider">SK</span>
+            </div>
+          </div>
+
+          <!-- User Info & Status -->
+          <div class="flex-1 min-w-0">
+            <div class="flex items-center gap-2">
+              <h1 id="profile-name" class="font-display font-extrabold text-xl text-white truncate">Guest Viewer</h1>
+              <span id="sync-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                ✓ Synced
+              </span>
+            </div>
+            <p id="profile-subtitle" class="text-xs text-neutral-400 mt-0.5 truncate">
+              Local Device Mode • No Login Required
+            </p>
+
+            <!-- Live AI Video Enhancement Pass Pill -->
+            <button onclick="toggleAiPassDemo()" class="tap-scale mt-2.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-semibold bg-[#E50914]/15 border border-[#E50914]/40 text-red-200 hover:bg-[#E50914]/25 transition">
+              <span class="live-dot w-2 h-2 rounded-full bg-[#E50914]"></span>
+              <span id="ai-pass-text">AI Enhance: 1st Video Free</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Optional Google Sign-In Bar -->
+        <div class="mt-4 pt-3.5 border-t border-white/[0.07] flex items-center justify-between gap-3">
+          <div id="auth-hint-text" class="text-[11px] text-neutral-400 leading-tight">
+            Sign in optionally to backup <span class="text-white font-medium">My List</span> &amp; <span class="text-white font-medium">AI Pass</span>.
+          </div>
+
+          <button id="google-auth-btn" onclick="toggleGoogleAuth()" class="tap-scale flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white text-black font-semibold text-xs shadow-lg hover:bg-neutral-100 transition">
+            <!-- Google 'G' SVG -->
+            <svg id="google-g-icon" class="w-4 h-4" viewBox="0 0 24 24">
+              <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.8C6.2 7.2 8.9 5 12 5z"/>
+              <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/>
+              <path fill="#FBBC05" d="M5.3 14.8c-.2-.8-.4-1.6-.4-2.5s.2-1.7.4-2.5L1.6 7C.6 9 0 11.2 0 13.5s.6 4.5 1.6 6.5l3.7-2.8z"/>
+              <path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.8C3.5 21.1 7.4 24 12 24z"/>
+            </svg>
+            <span id="google-btn-label">Sign in</span>
+          </button>
+        </div>
+
+        <!-- 3 Interactive Stat Cards -->
+        <div class="grid grid-cols-3 gap-2.5 mt-4">
+          <button onclick="showToast('Opened My List (14 Saved Titles)')" class="tap-scale rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] p-3 text-center transition">
+            <div class="font-display font-black text-lg text-white">14</div>
+            <div class="text-[11px] text-neutral-400 font-medium mt-0.5">My List</div>
+          </button>
+
+          <button onclick="showToast('Opened Watch History (28 Videos)')" class="tap-scale rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] p-3 text-center transition">
+            <div class="font-display font-black text-lg text-white">28</div>
+            <div class="text-[11px] text-neutral-400 font-medium mt-0.5">History</div>
+          </button>
+
+          <button onclick="showToast('3 Offline Videos Ready')" class="tap-scale rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.07] p-3 text-center transition">
+            <div class="font-display font-black text-lg text-[#FF3B47]">3</div>
+            <div class="text-[11px] text-neutral-400 font-medium mt-0.5">Offline</div>
+          </button>
+        </div>
+      </section>
+
+      <!-- 3. SMART PERFORMANCE & SAFETY CONTROLS -->
+      <section class="stagger-2 space-y-2.5">
+        <h2 class="px-1 text-[11px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+          Performance &amp; Family Safety
+        </h2>
+
+        <div class="glass-card rounded-3xl divide-y divide-white/[0.06] overflow-hidden">
+
+          <!-- Instagram-Style Lite Mode Row -->
+          <div class="p-4 flex items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-2xl bg-amber-500/15 border border-amber-400/25 flex items-center justify-center text-amber-400 flex-shrink-0 mt-0.5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-sm text-white">Lite Mode</span>
+                  <span id="lite-inline-tag" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/20 text-amber-300">
+                    60% Data Saved
+                  </span>
+                </div>
+                <p class="text-xs text-neutral-400 mt-0.5 leading-relaxed">
+                  Saves mobile data &amp; battery by disabling auto-play previews and heavy UI effects.
+                </p>
+              </div>
+            </div>
+
+            <!-- Spring Toggle -->
+            <button id="lite-toggle" onclick="handleLiteModeToggle()" role="switch" aria-checked="false" class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </button>
+          </div>
+
+          <!-- Safe Kids Mode Row (with 4-Digit PIN Lock) -->
+          <div class="p-4 flex items-center justify-between gap-3">
+            <div class="flex items-start gap-3.5">
+              <div class="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-400/25 flex items-center justify-center text-emerald-400 flex-shrink-0 mt-0.5">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75m-3-7.036A11.959 11.959 0 013.598 6 11.99 11.99 0 003 9.749c0 5.592 3.824 10.29 9 11.623 5.176-1.332 9-6.03 9-11.622 0-1.31-.21-2.571-.598-3.751h-.152c-3.196 0-6.1-1.248-8.25-3.285z" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-semibold text-sm text-white">Safe Kids Mode</span>
+                  <span id="kids-lock-tag" class="hidden px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
+                    🔒 PIN Locked
+                  </span>
+                </div>
+                <p id="kids-desc" class="text-xs text-neutral-400 mt-0.5 leading-relaxed">
+                  Show only Cartoons, Animation &amp; Family movies. Requires 4-digit PIN to turn OFF.
+                </p>
+              </div>
+            </div>
+
+            <!-- Spring Toggle -->
+            <button id="kids-toggle" onclick="handleKidsModeToggle()" role="switch" aria-checked="false" class="toggle-track">
+              <span class="toggle-thumb"></span>
+            </button>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- 4. IN-APP OTA LATEST VERSION UPDATER & STORAGE -->
+      <section class="stagger-3 space-y-2.5">
+        <h2 class="px-1 text-[11px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+          App Updates &amp; Storage
+        </h2>
+
+        <div class="glass-card rounded-3xl divide-y divide-white/[0.06] overflow-hidden">
+
+          <!-- Latest Version Update Row -->
+          <button onclick="openUpdateModal()" class="tap-scale w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition">
+            <div class="flex items-center gap-3.5">
+              <div class="w-10 h-10 rounded-2xl bg-[#E50914]/15 border border-[#E50914]/35 flex items-center justify-center text-[#FF3B47] flex-shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+                </svg>
+              </div>
+              <div>
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-semibold text-sm text-white">App Version</span>
+                  <span id="update-badge" class="px-2 py-0.5 rounded-full text-[10px] font-extrabold tracking-wider bg-[#E50914] text-white shadow-[0_0_12px_rgba(229,9,20,0.65)]">
+                    NEW v1.2.0
+                  </span>
+                </div>
+                <p id="version-subtext" class="text-xs text-neutral-400 mt-0.5">
+                  Current: v1.0.0 • Tap to install latest release
+                </p>
+              </div>
+            </div>
+
+            <svg class="w-5 h-5 text-neutral-500 flex-shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+            </svg>
+          </button>
+
+          <!-- Clear Cache Row -->
+          <button onclick="clearAppCache()" class="tap-scale w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-white/[0.02] transition">
+            <div class="flex items-center gap-3.5">
+              <div class="w-10 h-10 rounded-2xl bg-white/[0.05] border border-white/[0.09] flex items-center justify-center text-neutral-300 flex-shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" />
+                </svg>
+              </div>
+              <div>
+                <div class="font-semibold text-sm text-white">Clear Video Cache</div>
+                <p class="text-xs text-neutral-400 mt-0.5">Free up temporary poster &amp; stream buffer</p>
+              </div>
+            </div>
+
+            <span id="cache-size-pill" class="px-2.5 py-1 rounded-xl text-xs font-bold bg-white/[0.06] text-neutral-200 border border-white/[0.08]">
+              42.8 MB
+            </span>
+          </button>
+
+        </div>
+      </section>
+
+      <!-- 5. CLEAN SUPPORT & COMMUNITY -->
+      <section class="stagger-4 space-y-2.5">
+        <h2 class="px-1 text-[11px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+          Support &amp; Info
+        </h2>
+
+        <div class="glass-card rounded-3xl divide-y divide-white/[0.06] overflow-hidden">
+          <button onclick="showToast('Invite link copied to clipboard!')" class="tap-scale w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
+            <div class="flex items-center gap-3">
+              <span class="text-neutral-300">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M7.217 10.907a2.25 2.25 0 100 2.186m0-2.186c.18.324.283.696.283 1.093s-.103.77-.283 1.093m0-2.186l9.566-5.314m-9.566 7.5l9.566 5.314m0 0a2.25 2.25 0 103.935 2.186 2.25 2.25 0 00-3.935-2.186zm0-12.814a2.25 2.25 0 103.933-2.185 2.25 2.25 0 00-3.933 2.185z" />
+                </svg>
+              </span>
+              <span class="text-sm font-medium text-white">Share SanFlix-Pro</span>
+            </div>
+            <span class="text-xs text-neutral-500">Invite Friends</span>
+          </button>
+
+          <button onclick="showToast('Opening Official Telegram Channel...')" class="tap-scale w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
+            <div class="flex items-center gap-3">
+              <span class="text-sky-400">
+                <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/>
+                </svg>
+              </span>
+              <span class="text-sm font-medium text-white">Official Telegram &amp; Support</span>
+            </div>
+            <span class="text-xs text-sky-400 font-semibold">Join</span>
+          </button>
+
+          <button onclick="showToast('SanFlix-Pro • 100% Family Safe Streaming')" class="tap-scale w-full px-4 py-3.5 flex items-center justify-between text-left hover:bg-white/[0.02] transition">
+            <div class="flex items-center gap-3">
+              <span class="text-neutral-300">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                </svg>
+              </span>
+              <span class="text-sm font-medium text-white">Privacy Policy &amp; Terms</span>
+            </div>
+            <svg class="w-4 h-4 text-neutral-500" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+            </svg>
+          </button>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- BOTTOM NAVIGATION BAR (5 Clean Tabs) -->
+    <nav class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-30 bg-black/90 backdrop-blur-xl border-t border-white/[0.08] px-2 py-2">
+      <div class="grid grid-cols-5 items-center text-center">
+        <button onclick="showToast('Switching to Home Screen')" class="tap-scale flex flex-col items-center gap-1 py-1 text-neutral-500 hover:text-neutral-300 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12l8.954-8.955c.44-.439 1.152-.439 1.591 0L21.75 12M4.5 9.75v10.125c0 .621.504 1.125 1.125 1.125H9.75v-4.875c0-.621.504-1.125 1.125-1.125h2.25c.621 0 1.125.504 1.125 1.125V21h4.125c.621 0 1.125-.504 1.125-1.125V9.75M8.25 21h8.25" />
+          </svg>
+          <span class="text-[10px] font-medium">Home</span>
+        </button>
+
+        <button onclick="showToast('Switching to Live TV')" class="tap-scale flex flex-col items-center gap-1 py-1 text-neutral-500 hover:text-neutral-300 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 20.25h12m-7.5-3v3m3-3v3m-10.125-3h17.25c.621 0 1.125-.504 1.125-1.125V4.875c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125z" />
+          </svg>
+          <span class="text-[10px] font-medium">Live TV</span>
+        </button>
+
+        <button onclick="showToast('Switching to Explore')" class="tap-scale flex flex-col items-center gap-1 py-1 text-neutral-500 hover:text-neutral-300 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
+          </svg>
+          <span class="text-[10px] font-medium">Explore</span>
+        </button>
+
+        <button onclick="showToast('Switching to My List')" class="tap-scale flex flex-col items-center gap-1 py-1 text-neutral-500 hover:text-neutral-300 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.9" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17.593 3.322c1.1.128 1.907 1.077 1.907 2.185V21L12 17.25 4.5 21V5.507c0-1.108.806-2.057 1.907-2.185a48.507 48.507 0 0111.186 0z" />
+          </svg>
+          <span class="text-[10px] font-medium">My List</span>
+        </button>
+
+        <!-- Active Profile Tab -->
+        <button class="flex flex-col items-center gap-1 py-1 text-[#FF3B47] relative">
+          <span class="absolute -top-2 w-6 h-0.5 rounded-full bg-[#E50914] shadow-[0_0_10px_#E50914]"></span>
+          <svg class="w-5 h-5" fill="currentColor" viewBox="0 0 24 24">
+            <path fill-rule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clip-rule="evenodd" />
+          </svg>
+          <span class="text-[10px] font-bold">Profile</span>
+        </button>
+      </div>
+    </nav>
+
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: INSTAGRAM-STYLE LITE MODE BOTTOM SHEET                       -->
+  <!-- ===================================================================== -->
+  <div id="lite-sheet" class="sheet-backdrop fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-3xl bg-[#111116] border-t border-white/15 p-6 pb-8 space-y-5">
+      <div class="w-10 h-1 rounded-full bg-white/20 mx-auto"></div>
+
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-400/35 flex items-center justify-center text-amber-400">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z" />
+          </svg>
+        </div>
+        <div>
+          <h3 class="font-display font-extrabold text-lg text-white">Lite Mode Activated</h3>
+          <p class="text-xs text-amber-300 font-medium">Up to 60% Mobile Data &amp; Battery Saved</p>
+        </div>
+      </div>
+
+      <ul class="space-y-2.5 text-xs text-neutral-300 bg-white/[0.03] rounded-2xl p-4 border border-white/[0.07]">
+        <li class="flex items-center gap-2.5">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>Disables auto-playing video banners on Home screen</span>
+        </li>
+        <li class="flex items-center gap-2.5">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>Turns off heavy blur &amp; glow animations to keep phone cool</span>
+        </li>
+        <li class="flex items-center gap-2.5">
+          <span class="text-emerald-400 font-bold">✓</span>
+          <span>Defaults video playback to Data Saver (480p)</span>
+        </li>
+      </ul>
+
+      <button onclick="closeSheet('lite-sheet')" class="tap-scale w-full py-3.5 rounded-2xl font-bold text-sm text-white bg-gradient-to-r from-[#E50914] to-[#B80710] shadow-[0_8px_24px_rgba(229,9,20,0.45)]">
+        Got It
+      </button>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: SAFE KIDS MODE 4-DIGIT PARENTAL PIN PAD                      -->
+  <!-- ===================================================================== -->
+  <div id="pin-sheet" class="sheet-backdrop fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-3xl bg-[#111116] border-t border-white/15 p-6 pb-8 space-y-5">
+      <div class="w-10 h-1 rounded-full bg-white/20 mx-auto"></div>
+
+      <div class="text-center space-y-1">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 text-emerald-400 mb-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+          </svg>
+        </div>
+        <h3 class="font-display font-extrabold text-lg text-white">Enter Parental PIN</h3>
+        <p class="text-xs text-neutral-400">Enter 4-digit PIN to exit Safe Kids Mode <span class="text-neutral-500">(Demo PIN: 1234)</span></p>
+      </div>
+
+      <!-- 4 PIN Dots -->
+      <div id="pin-dots-box" class="flex items-center justify-center gap-4 py-2">
+        <span class="pin-dot w-4 h-4 rounded-full border-2 border-neutral-600 transition-all"></span>
+        <span class="pin-dot w-4 h-4 rounded-full border-2 border-neutral-600 transition-all"></span>
+        <span class="pin-dot w-4 h-4 rounded-full border-2 border-neutral-600 transition-all"></span>
+        <span class="pin-dot w-4 h-4 rounded-full border-2 border-neutral-600 transition-all"></span>
+      </div>
+
+      <!-- Numeric Keypad -->
+      <div class="grid grid-cols-3 gap-2.5 max-w-[280px] mx-auto">
+        <button onclick="pressPin('1')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">1</button>
+        <button onclick="pressPin('2')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">2</button>
+        <button onclick="pressPin('3')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">3</button>
+        <button onclick="pressPin('4')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">4</button>
+        <button onclick="pressPin('5')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">5</button>
+        <button onclick="pressPin('6')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">6</button>
+        <button onclick="pressPin('7')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">7</button>
+        <button onclick="pressPin('8')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">8</button>
+        <button onclick="pressPin('9')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">9</button>
+        <button onclick="closeSheet('pin-sheet')" class="tap-scale h-12 rounded-2xl text-xs font-semibold text-neutral-400">Cancel</button>
+        <button onclick="pressPin('0')" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] font-display font-bold text-lg">0</button>
+        <button onclick="backspacePin()" class="tap-scale h-12 rounded-2xl bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-neutral-300">
+          ⌫
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: IN-APP OTA LATEST VERSION UPDATER                            -->
+  <!-- ===================================================================== -->
+  <div id="update-sheet" class="sheet-backdrop fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-end justify-center">
+    <div class="sheet-panel w-full max-w-md rounded-t-3xl bg-[#111116] border-t border-white/15 p-6 pb-8 space-y-5">
+      <div class="w-10 h-1 rounded-full bg-white/20 mx-auto"></div>
+
+      <div class="flex items-center justify-between">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-[#E50914]/20 text-[#FF4D5A] border border-[#E50914]/40">
+            OTA Update Ready
+          </span>
+          <h3 class="font-display font-extrabold text-xl text-white mt-1.5">SanFlix-Pro v1.2.0</h3>
+        </div>
+        <div class="text-right">
+          <div class="text-xs font-bold text-white">18.4 MB</div>
+          <div class="text-[11px] text-neutral-400">Official APK</div>
+        </div>
+      </div>
+
+      <div class="bg-white/[0.03] rounded-2xl p-4 border border-white/[0.07] space-y-2 text-xs text-neutral-300">
+        <div class="font-bold text-white uppercase tracking-wider text-[11px]">What's New:</div>
+        <p>• Faster ExoPlayer HLS Live TV channel switching</p>
+        <p>• Improved AI Video Enhancement sharpness &amp; audio boost</p>
+        <p>• Instagram-style Lite Mode battery optimizations</p>
+      </div>
+
+      <!-- Download Progress Bar (Hidden until clicked) -->
+      <div id="update-progress-wrap" class="hidden space-y-2">
+        <div class="flex justify-between text-xs font-semibold">
+          <span id="update-status-label" class="text-neutral-300">Downloading package...</span>
+          <span id="update-percent" class="text-[#FF3B47]">0%</span>
+        </div>
+        <div class="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
+          <div id="update-bar-fill" class="h-full w-0 rounded-full bg-gradient-to-r from-[#E50914] to-[#FF4D5A] transition-all duration-150"></div>
+        </div>
+      </div>
+
+      <div id="update-actions" class="flex gap-3">
+        <button onclick="closeSheet('update-sheet')" class="tap-scale flex-1 py-3.5 rounded-2xl font-semibold text-sm text-neutral-300 bg-white/[0.06]">
+          Later
+        </button>
+        <button id="start-update-btn" onclick="startOtaUpdate()" class="tap-scale flex-[2] py-3.5 rounded-2xl font-bold text-sm text-white bg-gradient-to-r from-[#E50914] to-[#B80710] shadow-[0_8px_24px_rgba(229,9,20,0.45)]">
+          Download &amp; Install
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING TOAST NOTIFICATION -->
+  <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#18181F] border border-white/15 text-xs font-semibold text-white shadow-2xl opacity-0 pointer-events-none transition-all duration-300 whitespace-nowrap">
+    Notification
+  </div>
+
+  <script>
+    // App State
+    let isSignedIn = false;
+    let isLiteMode = false;
+    let isKidsMode = false;
+    let isUpdated = false;
+    let aiPassActive = false;
+    let pinInput = "";
+    const CORRECT_PIN = "1234";
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      toast.textContent = msg;
+      toast.classList.remove('opacity-0', 'translate-y-2');
+      toast.classList.add('opacity-100', 'translate-y-0');
+
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100', 'translate-y-0');
+        toast.classList.add('opacity-0', 'translate-y-2');
+      }, 2400);
+    }
+
+    function openSheet(id) {
+      document.getElementById(id).classList.add('open');
+    }
+
+    function closeSheet(id) {
+      document.getElementById(id).classList.remove('open');
+    }
+
+    // 1. Optional Google Sign-In Toggle
+    function toggleGoogleAuth() {
+      isSignedIn = !isSignedIn;
+      const nameEl = document.getElementById('profile-name');
+      const subEl = document.getElementById('profile-subtitle');
+      const syncBadge = document.getElementById('sync-badge');
+      const guestSvg = document.getElementById('guest-avatar-svg');
+      const userInitials = document.getElementById('user-initials');
+      const hintText = document.getElementById('auth-hint-text');
+      const btn = document.getElementById('google-auth-btn');
+      const btnLabel = document.getElementById('google-btn-label');
+      const gIcon = document.getElementById('google-g-icon');
+
+      if (isSignedIn) {
+        nameEl.textContent = "Sanjay Kumar";
+        subEl.textContent = "sanjay.flix@gmail.com • Cloud Backup Active";
+        syncBadge.classList.remove('hidden');
+        guestSvg.classList.add('hidden');
+        userInitials.classList.remove('hidden');
+        hintText.innerHTML = 'Your <span class="text-emerald-400 font-medium">My List &amp; AI Pass</span> are synced.';
+        btn.className = "tap-scale flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/[0.08] text-neutral-300 border border-white/10 font-semibold text-xs transition";
+        gIcon.classList.add('hidden');
+        btnLabel.textContent = "Sign out";
+        showToast("Signed in with Google • Watchlist Synced");
+      } else {
+        nameEl.textContent = "Guest Viewer";
+        subEl.textContent = "Local Device Mode • No Login Required";
+        syncBadge.classList.add('hidden');
+        guestSvg.classList.remove('hidden');
+        userInitials.classList.add('hidden');
+        hintText.innerHTML = 'Sign in optionally to backup <span class="text-white font-medium">My List</span> &amp; <span class="text-white font-medium">AI Pass</span>.';
+        btn.className = "tap-scale flex-shrink-0 flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white text-black font-semibold text-xs shadow-lg hover:bg-neutral-100 transition";
+        gIcon.classList.remove('hidden');
+        btnLabel.textContent = "Sign in";
+        showToast("Switched back to Guest Mode");
+      }
+    }
+
+    // 2. AI Video Enhancement Pass Demo Toggle
+    function toggleAiPassDemo() {
+      aiPassActive = !aiPassActive;
+      const textEl = document.getElementById('ai-pass-text');
+      if (aiPassActive) {
+        textEl.textContent = "AI Enhance: 24h Pass Active (23h 59m)";
+        showToast("24-Hour AI Video Enhancement Unlocked!");
+      } else {
+        textEl.textContent = "AI Enhance: 1st Video Free";
+      }
+    }
+
+    // 3. Instagram-Style Lite Mode Toggle
+    function handleLiteModeToggle() {
+      isLiteMode = !isLiteMode;
+      const track = document.getElementById('lite-toggle');
+      const topBadge = document.getElementById('badge-lite');
+      const inlineTag = document.getElementById('lite-inline-tag');
+
+      if (isLiteMode) {
+        document.body.classList.add('lite-active');
+        track.classList.add('active-crimson');
+        track.setAttribute('aria-checked', 'true');
+        topBadge.classList.remove('hidden');
+        topBadge.classList.add('inline-flex');
+        inlineTag.classList.remove('hidden');
+        openSheet('lite-sheet');
+      } else {
+        document.body.classList.remove('lite-active');
+        track.classList.remove('active-crimson');
+        track.setAttribute('aria-checked', 'false');
+        topBadge.classList.add('hidden');
+        topBadge.classList.remove('inline-flex');
+        inlineTag.classList.add('hidden');
+        showToast("Lite Mode OFF • Full HD Effects Restored");
+      }
+    }
+
+    // 4. Safe Kids Mode Toggle with 4-Digit Parental PIN
+    function handleKidsModeToggle() {
+      if (!isKidsMode) {
+        // Turn ON immediately
+        enableKidsMode(true);
+        showToast("Safe Kids Mode ON • Family & Cartoons Only");
+      } else {
+        // Require 4-Digit PIN to turn OFF
+        pinInput = "";
+        updatePinDots();
+        openSheet('pin-sheet');
+      }
+    }
+
+    function enableKidsMode(state) {
+      isKidsMode = state;
+      const track = document.getElementById('kids-toggle');
+      const topBadge = document.getElementById('badge-kids');
+      const lockTag = document.getElementById('kids-lock-tag');
+
+      if (state) {
+        track.classList.add('active-kids');
+        track.setAttribute('aria-checked', 'true');
+        topBadge.classList.remove('hidden');
+        topBadge.classList.add('inline-flex');
+        lockTag.classList.remove('hidden');
+      } else {
+        track.classList.remove('active-kids');
+        track.setAttribute('aria-checked', 'false');
+        topBadge.classList.add('hidden');
+        topBadge.classList.remove('inline-flex');
+        lockTag.classList.add('hidden');
+      }
+    }
+
+    function pressPin(digit) {
+      if (pinInput.length >= 4) return;
+      pinInput += digit;
+      updatePinDots();
+
+      if (pinInput.length === 4) {
+        setTimeout(() => {
+          if (pinInput === CORRECT_PIN) {
+            closeSheet('pin-sheet');
+            enableKidsMode(false);
+            showToast("PIN Verified • Safe Kids Mode Turned OFF");
+          } else {
+            const box = document.getElementById('pin-dots-box');
+            box.classList.add('shake-error');
+            showToast("Incorrect PIN (Try 1234)");
+            setTimeout(() => {
+              box.classList.remove('shake-error');
+              pinInput = "";
+              updatePinDots();
+            }, 400);
+          }
+        }, 160);
+      }
+    }
+
+    function backspacePin() {
+      pinInput = pinInput.slice(0, -1);
+      updatePinDots();
+    }
+
+    function updatePinDots() {
+      const dots = document.querySelectorAll('.pin-dot');
+      dots.forEach((dot, idx) => {
+        if (idx < pinInput.length) {
+          dot.classList.remove('border-neutral-600');
+          dot.classList.add('bg-emerald-400', 'border-emerald-400', 'scale-110');
+        } else {
+          dot.classList.add('border-neutral-600');
+          dot.classList.remove('bg-emerald-400', 'border-emerald-400', 'scale-110');
+        }
+      });
+    }
+
+    // 5. In-App OTA Latest Version Updater
+    function openUpdateModal() {
+      if (isUpdated) {
+        showToast("SanFlix-Pro v1.2.0 is already up to date!");
+        return;
+      }
+      openSheet('update-sheet');
+    }
+
+    function startOtaUpdate() {
+      const progressWrap = document.getElementById('update-progress-wrap');
+      const actions = document.getElementById('update-actions');
+      const bar = document.getElementById('update-bar-fill');
+      const pct = document.getElementById('update-percent');
+      const status = document.getElementById('update-status-label');
+
+      actions.classList.add('hidden');
+      progressWrap.classList.remove('hidden');
+
+      let progress = 0;
+      const interval = setInterval(() => {
+        progress += Math.floor(Math.random() * 14) + 8;
+        if (progress >= 100) {
+          progress = 100;
+          clearInterval(interval);
+          bar.style.width = '100%';
+          pct.textContent = '100%';
+          status.textContent = 'Installing v1.2.0...';
+
+          setTimeout(() => {
+            isUpdated = true;
+            closeSheet('update-sheet');
+
+            const badge = document.getElementById('update-badge');
+            const subtext = document.getElementById('version-subtext');
+            badge.textContent = "UP TO DATE";
+            badge.className = "px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30";
+            subtext.textContent = "Version v1.2.0 • Latest Release Installed";
+
+            showToast("Updated to SanFlix-Pro v1.2.0!");
+          }, 650);
+        } else {
+          bar.style.width = progress + '%';
+          pct.textContent = progress + '%';
+        }
+      }, 180);
+    }
+
+    // 6. Clear App Cache
+    function clearAppCache() {
+      const pill = document.getElementById('cache-size-pill');
+      if (pill.textContent === '0 MB') {
+        showToast("Cache is already clean (0 MB)");
+        return;
+      }
+      pill.textContent = "Cleaning...";
+      setTimeout(() => {
+        pill.textContent = "0 MB";
+        showToast("Cleared 42.8 MB of temporary cache!");
+      }, 450);
+    }
+  </script>
+</body>
+</html>
