@@ -622,7 +622,7 @@ internal fun AdminAppUpdateTab(
     onToast: (String) -> Unit
 ) {
     var latestVersion by remember {
-        mutableStateOf(appUpdateConfig?.latestVersion?.ifBlank { "1.2.0" } ?: "1.2.0")
+        mutableStateOf(appUpdateConfig?.latestVersion?.ifBlank { com.example.BuildConfig.VERSION_NAME } ?: com.example.BuildConfig.VERSION_NAME)
     }
     var apkUrl by remember { mutableStateOf(appUpdateConfig?.downloadUrl.orEmpty()) }
     var releaseNotes by remember {
@@ -677,12 +677,18 @@ internal fun AdminAppUpdateTab(
                     letterSpacing = 0.8.sp,
                     color = Color(0xFFE5E5E5)
                 )
+                Text(
+                    text = "Current APK: v${com.example.BuildConfig.VERSION_NAME} (Code ${com.example.BuildConfig.VERSION_CODE})",
+                    fontFamily = PlusJakartaFontFamily,
+                    fontSize = 11.sp,
+                    color = AdminPalette.TextSecondary
+                )
 
                 AdminLabeledInput(
                     label = "latest_version",
                     value = latestVersion,
                     onValueChange = { latestVersion = it },
-                    placeholder = "1.2.0",
+                    placeholder = "2.0.0",
                     testTag = "admin_ota_version"
                 )
                 AdminLabeledInput(
