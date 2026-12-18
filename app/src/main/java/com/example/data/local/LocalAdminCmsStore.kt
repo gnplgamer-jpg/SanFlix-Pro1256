@@ -165,6 +165,10 @@ class LocalAdminCmsStore(context: Context) {
                 collectionName = targetCollection,
                 series = targetCollection == "web_series",
                 episodes = cleanEpisodes,
+                languageLinks = pkg.languageLinks
+                    .mapKeys { it.key.trim() }
+                    .mapValues { it.value.trim() }
+                    .filter { it.key.isNotEmpty() && it.value.isNotEmpty() },
                 published = pkg.published,
                 createdAtMillis = nowMs
             )
@@ -314,6 +318,27 @@ class LocalAdminCmsStore(context: Context) {
         }
     }
 
+    suspend fun markDeletedIds(vararg ids: String) = mutex.withLock {
+        val cleanIds = ids.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (cleanIds.isEmpty()) return@withLock
+        val current = _state.value
+        persist(current.copy(deletedIds = current.deletedIds + cleanIds))
+    }
+
+    suspend fun deleteNotification(vararg notificationIds: String) = mutex.withLock {
+        val cleanIds = notificationIds.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (cleanIds.isEmpty()) return@withLock
+        val current = _state.value
+        persist(
+            current.copy(
+                notifications = current.notifications.filterNot {
+                    it.id in cleanIds || it.eventKey in cleanIds
+                },
+                deletedIds = current.deletedIds + cleanIds
+            )
+        )
+    }
+
     suspend fun saveAdsConfig(config: AdminAdsConfig) = mutex.withLock {
         persist(_state.value.copy(adsConfig = config))
     }
@@ -382,6 +407,7 @@ class LocalAdminCmsStore(context: Context) {
                     put("latestVersion", upd.latestVersion)
                     put("versionCode", upd.versionCode)
                     put("downloadUrl", upd.downloadUrl)
+                    put("inviteLink", upd.inviteLink)
                     put("sizeLabel", upd.sizeLabel)
                     put("mandatory", upd.mandatory)
                     put("releaseNotes", JSONArray(upd.releaseNotes))
@@ -474,6 +500,7 @@ class LocalAdminCmsStore(context: Context) {
                 versionCode = obj.optInt("versionCode", 0),
                 releaseNotes = notes,
                 downloadUrl = obj.optString("downloadUrl"),
+                inviteLink = obj.optString("inviteLink"),
                 sizeLabel = obj.optString("sizeLabel"),
                 mandatory = obj.optBoolean("mandatory", false),
                 updatedAt = if (updatedMs > 0L) Timestamp(Date(updatedMs)) else null
@@ -584,6 +611,14 @@ class LocalAdminCmsStore(context: Context) {
                 }
             }
         )
+        put(
+            "languageLinks",
+            JSONObject().apply {
+                t.languageLinks.forEach { (lang, link) ->
+                    if (lang.isNotBlank() && link.isNotBlank()) put(lang.trim(), link.trim())
+                }
+            }
+        )
     }
 
     private fun deserializeTitle(o: JSONObject): CatalogTitle {
@@ -643,6 +678,17 @@ class LocalAdminCmsStore(context: Context) {
             collectionName = o.optString("collectionName", "movies"),
             series = o.optBoolean("series", false),
             episodes = episodes,
+            languageLinks = buildMap {
+                val mapObj = o.optJSONObject("languageLinks")
+                if (mapObj != null) {
+                    val keys = mapObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next().trim()
+                        val v = mapObj.optString(k).trim()
+                        if (k.isNotEmpty() && v.isNotEmpty()) put(k, v)
+                    }
+                }
+            },
             published = o.optBoolean("published", true),
             createdAtMillis = o.optLong("createdAtMillis", 0L)
         )

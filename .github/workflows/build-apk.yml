@@ -115,10 +115,51 @@ jobs:
           fi
           KEYSTORE_FILE="${{ github.workspace }}/my-upload-key.jks"
           rm -f "$KEYSTORE_FILE"
-          if [ -n "${REL_KS_B64:-}" ] && [ -n "${REL_STORE_PASS:-}" ] && [ -n "${REL_KEY_PASS:-}" ]; then
-            printf '%s' "$REL_KS_B64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE_FILE"
-            echo "STORE_PASSWORD=${REL_STORE_PASS}" >> "$GITHUB_ENV"
-            echo "KEY_PASSWORD=${REL_KEY_PASS}" >> "$GITHUB_ENV"
+          if [ -n "${REL_KS_B64:-}" ]; then
+            EFFECTIVE_STORE_PASS="${REL_STORE_PASS:-android}"
+            EFFECTIVE_KEY_PASS="${REL_KEY_PASS:-$EFFECTIVE_STORE_PASS}"
+            RAW_KS="/tmp/raw_release_ks.jks"
+            rm -f "$RAW_KS"
+            printf '%s' "$REL_KS_B64" | tr -d '\r\n ' | base64 --decode > "$RAW_KS"
+            KS_LIST=$(keytool -list -keystore "$RAW_KS" -storepass "$EFFECTIVE_STORE_PASS" 2>&1 || true)
+            if printf '%s' "$KS_LIST" | grep -qiE '^upload,'; then
+              mv "$RAW_KS" "$KEYSTORE_FILE"
+            elif printf '%s' "$KS_LIST" | grep -qiE '^androiddebugkey,'; then
+              keytool -importkeystore -noprompt \
+                -srckeystore "$RAW_KS" \
+                -srcstorepass "$EFFECTIVE_STORE_PASS" \
+                -srcalias androiddebugkey \
+                -srckeypass "$EFFECTIVE_KEY_PASS" \
+                -destkeystore "$KEYSTORE_FILE" \
+                -deststoretype PKCS12 \
+                -deststorepass "$EFFECTIVE_STORE_PASS" \
+                -destalias upload \
+                -destkeypass "$EFFECTIVE_KEY_PASS"
+              rm -f "$RAW_KS"
+              echo "Converted secret keystore alias androiddebugkey -> upload."
+            else
+              FIRST_ALIAS=$(printf '%s\n' "$KS_LIST" | awk -F',' '/PrivateKeyEntry/{print $1; exit}')
+              if [ -n "$FIRST_ALIAS" ]; then
+                keytool -importkeystore -noprompt \
+                  -srckeystore "$RAW_KS" \
+                  -srcstorepass "$EFFECTIVE_STORE_PASS" \
+                  -srcalias "$FIRST_ALIAS" \
+                  -srckeypass "$EFFECTIVE_KEY_PASS" \
+                  -destkeystore "$KEYSTORE_FILE" \
+                  -deststoretype PKCS12 \
+                  -deststorepass "$EFFECTIVE_STORE_PASS" \
+                  -destalias upload \
+                  -destkeypass "$EFFECTIVE_KEY_PASS"
+                rm -f "$RAW_KS"
+                echo "Converted secret keystore alias ${FIRST_ALIAS} -> upload."
+              else
+                rm -f "$RAW_KS"
+                echo "::error title=Invalid Release Keystore::Could not unlock RELEASE_KEYSTORE_BASE64 with STORE_PASSWORD or find a valid PrivateKeyEntry."
+                exit 1
+              fi
+            fi
+            echo "STORE_PASSWORD=${EFFECTIVE_STORE_PASS}" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=${EFFECTIVE_KEY_PASS}" >> "$GITHUB_ENV"
           elif [ -s debug.keystore ]; then
             FIXED_PASS="android"
             keytool -importkeystore -noprompt \

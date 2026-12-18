@@ -79,7 +79,9 @@ import com.example.ai.AiMagicViewModel
 import com.example.ai.configureAppCheck
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.findActivity
+import com.example.auth.isSanFlixAdmin
 import com.example.auth.onGoogleSignInClicked
+import com.example.auth.resolveEffectiveEmail
 import com.example.auth.signInWithGoogleWebOAuth
 import com.example.auth.signOutUser
 import com.example.data.firebase.FirebaseBootstrap
@@ -182,18 +184,22 @@ class MainActivity : ComponentActivity() {
         val localPrefs = LocalPreferencesStore(applicationContext)
         localPrefsStore = localPrefs
         val localAdminCms = LocalAdminCmsStore(applicationContext)
+        var firestoreInitError: String? = null
         val firestore = try {
-            val firebaseReady = FirebaseBootstrap.isFirebaseReady(applicationContext)
+            val firebaseApp = FirebaseBootstrap.ensureInitialized(applicationContext)
             val databaseId = getString(R.string.firestore_database_id)
-            if (firebaseReady) {
-                FirebaseFirestore.getInstance(databaseId)
+            if (firebaseApp != null) {
+                FirebaseFirestore.getInstance(firebaseApp, databaseId)
             } else {
+                firestoreInitError = "FirebaseApp failed to initialize (check google-services.json)"
                 null
             }
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            firestoreInitError = "Firestore init failed: ${t.message ?: t.javaClass.simpleName}"
+            android.util.Log.e("SanFlixMain", firestoreInitError, t)
             null
         }
-        val repository = SanFlixRepository(firestore)
+        val repository = SanFlixRepository(firestore, firestoreInitError)
 
         setContent {
             SanFlixRootApp(
@@ -272,18 +278,27 @@ private fun SanFlixRootApp(
         if (repository.isConfigured) runCatching { Firebase.auth }.getOrNull() else null
     }
     var showSplash by rememberSaveable { mutableStateOf(true) }
+    var isAdminStudioOpen by rememberSaveable { mutableStateOf(false) }
     var currentUser by remember(firebaseAuth) { mutableStateOf<FirebaseUser?>(firebaseAuth?.currentUser) }
+    var authRefreshTick by remember { mutableIntStateOf(0) }
 
     DisposableEffect(firebaseAuth) {
         if (firebaseAuth == null) {
             onDispose {}
         } else {
-            val listener = FirebaseAuth.AuthStateListener { auth ->
+            val authListener = FirebaseAuth.AuthStateListener { auth ->
                 currentUser = auth.currentUser
+                authRefreshTick++
             }
-            firebaseAuth.addAuthStateListener(listener)
+            val tokenListener = FirebaseAuth.IdTokenListener { auth ->
+                currentUser = auth.currentUser
+                authRefreshTick++
+            }
+            firebaseAuth.addAuthStateListener(authListener)
+            firebaseAuth.addIdTokenListener(tokenListener)
             onDispose {
-                firebaseAuth.removeAuthStateListener(listener)
+                firebaseAuth.removeAuthStateListener(authListener)
+                firebaseAuth.removeIdTokenListener(tokenListener)
             }
         }
     }
@@ -293,7 +308,11 @@ private fun SanFlixRootApp(
         if (firebaseAuth != null && firebaseAuth.currentUser == null) {
             val act = context.findActivity()
             if (act != null) {
-                attemptAutoSignIn(act, credentialManager)
+                val restored = attemptAutoSignIn(act, credentialManager)
+                if (restored != null) {
+                    currentUser = firebaseAuth.currentUser ?: restored
+                    authRefreshTick++
+                }
             }
         }
     }
@@ -304,9 +323,14 @@ private fun SanFlixRootApp(
             SanFlixSplashScreen(onSplashFinished = { showSplash = false })
         } else {
             // Direct Guest Mode right after 2.2s Splash — zero startup login wall!
-            val uid = currentUser?.uid
-            val verified = currentUser?.isEmailVerified == true
-            val sessionKey = if (uid != null) "${uid}_$verified" else "guest_viewer"
+            val activeUser = remember(currentUser, authRefreshTick) {
+                firebaseAuth?.currentUser ?: currentUser
+            }
+            val uid = activeUser?.uid
+            val effectiveEmail = activeUser.resolveEffectiveEmail()
+            val isAdminAccount = activeUser.isSanFlixAdmin()
+            val verified = activeUser?.isEmailVerified == true || isAdminAccount
+            val sessionKey = if (uid != null) "${uid}_${effectiveEmail.orEmpty()}_$isAdminAccount" else "guest_viewer"
             key(sessionKey) {
                 val vm: SanFlixViewModel = viewModel(
                     key = sessionKey,
@@ -317,9 +341,9 @@ private fun SanFlixRootApp(
                                 localPrefs = localPrefs,
                                 localAdminCms = localAdminCms,
                                 currentUserId = uid,
-                                currentUserEmail = currentUser?.email,
-                                currentUserDisplayName = currentUser?.displayName
-                                    ?: currentUser?.email?.substringBefore("@")
+                                currentUserEmail = effectiveEmail,
+                                currentUserDisplayName = activeUser?.displayName
+                                    ?: effectiveEmail?.substringBefore("@")
                                     ?: "Guest Viewer",
                                 currentUserEmailVerified = verified,
                                 appContext = context.applicationContext
@@ -329,15 +353,21 @@ private fun SanFlixRootApp(
                 )
                 SanFlixMainShell(
                     viewModel = vm,
-                    userDisplayName = currentUser?.displayName
-                        ?: currentUser?.email?.substringBefore("@")
+                    userDisplayName = activeUser?.displayName
+                        ?: effectiveEmail?.substringBefore("@")
                         ?: "Guest Viewer",
-                    userEmail = currentUser?.email,
+                    userEmail = effectiveEmail,
                     credentialManager = credentialManager,
                     isInPipMode = isInPipMode,
                     appResumeTick = appResumeTick,
                     pendingDeepLink = pendingDeepLink,
-                    onConsumeDeepLink = onConsumeDeepLink
+                    onConsumeDeepLink = onConsumeDeepLink,
+                    isAdminStudioOpen = isAdminStudioOpen,
+                    onSetAdminStudioOpen = { isAdminStudioOpen = it },
+                    onAuthStateRefreshed = {
+                        currentUser = firebaseAuth?.currentUser
+                        authRefreshTick++
+                    }
                 )
             }
         }
@@ -353,7 +383,10 @@ private fun SanFlixMainShell(
     isInPipMode: Boolean,
     appResumeTick: Int,
     pendingDeepLink: PendingDeepLink?,
-    onConsumeDeepLink: () -> Unit
+    onConsumeDeepLink: () -> Unit,
+    isAdminStudioOpen: Boolean,
+    onSetAdminStudioOpen: (Boolean) -> Unit,
+    onAuthStateRefreshed: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -381,6 +414,8 @@ private fun SanFlixMainShell(
     val firebaseSyncStatus by viewModel.firebaseSyncStatus.collectAsStateWithLifecycle()
     val ultraBoostUnlockedIds by viewModel.ultraBoostUnlockedMovieIds.collectAsStateWithLifecycle()
     val popularNetworks by viewModel.popularNetworks.collectAsStateWithLifecycle()
+    val isCurrentUserBlocked by viewModel.isCurrentUserBlocked.collectAsStateWithLifecycle()
+    val effectiveUserDisplayName by viewModel.effectiveUserDisplayName.collectAsStateWithLifecycle()
 
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
@@ -397,7 +432,6 @@ private fun SanFlixMainShell(
     var showNotificationPermissionDialog by remember { mutableStateOf(false) }
     var pendingUnlockAction by remember { mutableStateOf<PendingUnlockAction?>(null) }
     var showUnlockedToast by remember { mutableStateOf(false) }
-    var isAdminStudioOpen by rememberSaveable { mutableStateOf(false) }
 
     val aiMagicViewModel: AiMagicViewModel = viewModel()
     val isAiMagicSheetOpen by aiMagicViewModel.isSheetOpen.collectAsStateWithLifecycle()
@@ -612,7 +646,7 @@ private fun SanFlixMainShell(
         val normalizedType = link.type.lowercase()
         when {
             normalizedType.contains("update") -> {
-                isAdminStudioOpen = false
+                onSetAdminStudioOpen(false)
                 selectedDetailTitle = null
                 selectedDetailSeason = null
                 selectedDetailEpisode = null
@@ -624,7 +658,7 @@ private fun SanFlixMainShell(
             normalizedType.contains("live") -> {
                 val matchedChannel = liveChannels.firstOrNull { it.id == link.targetId }
                 if (matchedChannel != null) {
-                    isAdminStudioOpen = false
+                    onSetAdminStudioOpen(false)
                     selectedDetailTitle = null
                     currentTab = SanFlixTab.LIVE_TV
                     if (matchedChannel.streamUrl.isNotBlank()) {
@@ -641,7 +675,7 @@ private fun SanFlixMainShell(
                     }
                     onConsumeDeepLink()
                 } else if (link.targetId.isBlank()) {
-                    isAdminStudioOpen = false
+                    onSetAdminStudioOpen(false)
                     currentTab = SanFlixTab.LIVE_TV
                     onConsumeDeepLink()
                 }
@@ -649,7 +683,7 @@ private fun SanFlixMainShell(
             else -> {
                 val matchedTitle = titles.firstOrNull { it.id == link.targetId }
                 if (matchedTitle != null) {
-                    isAdminStudioOpen = false
+                    onSetAdminStudioOpen(false)
                     playbackController.stopAndClose()
                     selectedDetailSeason = link.seasonNumber.takeIf { it > 0 }
                     selectedDetailEpisode = link.episodeNumber.takeIf { it > 0 }
@@ -689,9 +723,11 @@ private fun SanFlixMainShell(
                     scope.launch {
                         onGoogleSignInClicked(act, credentialManager).fold(
                             onSuccess = { signedInUser ->
+                                onAuthStateRefreshed()
+                                val email = signedInUser.resolveEffectiveEmail() ?: "Google Account"
                                 Toast.makeText(
                                     context,
-                                    "Connected: ${signedInUser.email ?: "Google Account"} — syncing to Firebase",
+                                    "Connected: $email — syncing to Firebase Cloud",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
@@ -712,9 +748,11 @@ private fun SanFlixMainShell(
                     scope.launch {
                         signInWithGoogleWebOAuth(act).fold(
                             onSuccess = { signedInUser ->
+                                onAuthStateRefreshed()
+                                val email = signedInUser.resolveEffectiveEmail() ?: "Google Account"
                                 Toast.makeText(
                                     context,
-                                    "Connected via Web Login: ${signedInUser.email ?: "Google Account"}",
+                                    "Connected via Web Login: $email — syncing to Firebase Cloud",
                                     Toast.LENGTH_SHORT
                                 ).show()
                             },
@@ -762,14 +800,23 @@ private fun SanFlixMainShell(
             onResolveBrokenLinkReport = { report, newUrl, cb ->
                 viewModel.resolveBrokenLinkReport(report, newUrl, cb)
             },
+            onDeleteBrokenLinkReport = { report, cb ->
+                viewModel.deleteBrokenLinkReport(report, cb)
+            },
+            onUpdateAdminUser = { uid, name, blocked, dataSaver, cb ->
+                viewModel.updateAdminUserControls(uid, name, blocked, dataSaver, cb)
+            },
             onSaveAdsConfig = { realAds, gameId, rewId, intId, cb ->
                 viewModel.saveAdminAdsConfig(realAds, gameId, rewId, intId, cb)
             },
             onSendManualAlert = { t, msg, poster, targetId, type, cb ->
                 viewModel.sendManualAlert(t, msg, poster, targetId, type, cb)
             },
-            onPublishOtaRelease = { ver, url, notes, cb ->
-                viewModel.publishOtaRelease(ver, url, notes, cb)
+            onDeleteNotification = { alert, cb ->
+                viewModel.deleteNotification(alert, cb)
+            },
+            onPublishOtaRelease = { ver, url, notes, invite, cb ->
+                viewModel.publishOtaRelease(ver, url, notes, invite, cb)
             },
             onSaveTikTokSupport = { url, msg, cb ->
                 viewModel.saveTikTokSupportConfig(url, msg, cb)
@@ -790,7 +837,7 @@ private fun SanFlixMainShell(
             onResetPopularNetworks = { cb ->
                 viewModel.resetPopularNetworksToDefaults(cb)
             },
-            onLockAndExit = { isAdminStudioOpen = false }
+            onLockAndExit = { onSetAdminStudioOpen(false) }
         )
         return
     }
@@ -865,7 +912,8 @@ private fun SanFlixMainShell(
                                     streamUrl = url,
                                     liveStream = false,
                                     artworkUrl = item.posterUrl,
-                                    catalogTitle = playbackItem
+                                    catalogTitle = playbackItem,
+                                    languageLinks = playbackItem.languageLinks
                                 )
                             )
                         } else {
@@ -1046,7 +1094,8 @@ private fun SanFlixMainShell(
                                         liveStream = false,
                                         startPositionMs = latestHistory?.positionMs ?: 0L,
                                         artworkUrl = matched.posterUrl,
-                                        catalogTitle = matched
+                                        catalogTitle = matched,
+                                        languageLinks = matched.languageLinks
                                     )
                                 )
                             } else if (matched != null) {
@@ -1133,7 +1182,8 @@ private fun SanFlixMainShell(
                                         liveStream = false,
                                         startPositionMs = pos,
                                         artworkUrl = title.posterUrl,
-                                        catalogTitle = title
+                                        catalogTitle = title,
+                                        languageLinks = title.languageLinks
                                     )
                                 )
                             } else {
@@ -1145,7 +1195,7 @@ private fun SanFlixMainShell(
                     )
 
                     SanFlixTab.PROFILE -> ProfileScreen(
-                        displayName = userDisplayName,
+                        displayName = effectiveUserDisplayName.ifBlank { userDisplayName },
                         email = userEmail,
                         myListCount = myList.size,
                         watchHistoryCount = watchHistory.size,
@@ -1170,6 +1220,7 @@ private fun SanFlixMainShell(
                                 scope.launch {
                                     onGoogleSignInClicked(act, credentialManager).fold(
                                         onSuccess = {
+                                            onAuthStateRefreshed()
                                             Toast.makeText(
                                                 context,
                                                 "Signed in with Google • Watchlist Synced",
@@ -1193,9 +1244,11 @@ private fun SanFlixMainShell(
                                 scope.launch {
                                     signInWithGoogleWebOAuth(act).fold(
                                         onSuccess = { signedInUser ->
+                                            onAuthStateRefreshed()
+                                            val email = signedInUser.resolveEffectiveEmail()
                                             Toast.makeText(
                                                 context,
-                                                "Signed in as ${signedInUser.email ?: signedInUser.displayName ?: "Member"}",
+                                                "Signed in as ${email ?: signedInUser.displayName ?: "Member"}",
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },
@@ -1214,13 +1267,13 @@ private fun SanFlixMainShell(
                             signOutUser(
                                 credentialManager = credentialManager,
                                 scope = scope,
-                                onSignOutComplete = {}
+                                onSignOutComplete = { onAuthStateRefreshed() }
                             )
                         },
                         onDeleteAccountData = { cb ->
                             viewModel.deleteMyAccountData(cb)
                         },
-                        onUnlockAdminStudio = { isAdminStudioOpen = true }
+                        onUnlockAdminStudio = { onSetAdminStudioOpen(true) }
                     )
                 }
             }
@@ -1269,7 +1322,8 @@ private fun SanFlixMainShell(
                                         streamUrl = directUrl,
                                         liveStream = false,
                                         artworkUrl = title.posterUrl,
-                                        catalogTitle = title
+                                        catalogTitle = title,
+                                        languageLinks = title.languageLinks
                                     )
                                 )
                             }
@@ -1285,6 +1339,75 @@ private fun SanFlixMainShell(
             visible = showUnlockedToast,
             modifier = Modifier.align(Alignment.TopCenter)
         )
+
+        // Blocked Account Guard (enforced immediately if Admin blocks this account)
+        if (isCurrentUserBlocked && viewModel.isSignedIn && !viewModel.isAdminUser) {
+            LaunchedEffect(Unit) {
+                playbackController.stopAndClose()
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.96f))
+                    .clickable(enabled = false) {}
+                    .padding(24.dp)
+                    .testTag("blocked_user_guard_overlay"),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color(0xFF141418),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Account Access Restricted",
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFFEF4444)
+                        )
+                        Text(
+                            text = "Your account has been suspended by the SanFlix-Pro administrator. Sign out to continue as a guest or switch accounts.",
+                            fontSize = 13.sp,
+                            color = Color(0xFFD4D4D8)
+                        )
+                        Surface(
+                            onClick = {
+                                signOutUser(
+                                    credentialManager = credentialManager,
+                                    scope = scope,
+                                    onSignOutComplete = { onAuthStateRefreshed() }
+                                )
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0xFFEF4444),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("blocked_user_sign_out_btn")
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 13.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Sign Out",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showHomeAlertsSheet) {

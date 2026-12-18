@@ -1212,24 +1212,31 @@ fun ProfileScreen(
 
                         ProfileGlassCard(liteMode = isLiteMode) {
                             // Share SanFlix-Pro
+                            val activeInviteLink = appUpdateConfig?.inviteLink?.trim().orEmpty()
+                                .ifBlank { appUpdateConfig?.downloadUrl?.trim().orEmpty() }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("profile_share_row")
                                     .clickable {
+                                        val shareBody = if (activeInviteLink.isNotBlank()) {
+                                            "Watch HD Movies, Web Series & Live TV on SanFlix-Pro!\nDownload & Join: $activeInviteLink"
+                                        } else {
+                                            "Watch HD Movies, Web Series & Live TV on SanFlix-Pro!"
+                                        }
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "text/plain"
-                                            putExtra(
-                                                Intent.EXTRA_TEXT,
-                                                "Watch HD Movies, Web Series & Live TV on SanFlix-Pro!"
-                                            )
+                                            putExtra(Intent.EXTRA_TEXT, shareBody)
                                         }
                                         runCatching {
                                             context.startActivity(
                                                 Intent.createChooser(shareIntent, "Share SanFlix-Pro")
                                             )
                                         }
-                                        showToast("Share invite link copied")
+                                        showToast(
+                                            if (activeInviteLink.isNotBlank()) "Invite link ready to share"
+                                            else "Share invite opened"
+                                        )
                                     }
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -1254,10 +1261,10 @@ fun ProfileScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Invite",
+                                    text = if (activeInviteLink.isNotBlank()) "Invite Link" else "Invite",
                                     fontFamily = PlusJakartaFontFamily,
                                     fontSize = 12.sp,
-                                    color = ProfilePalette.Neutral500
+                                    color = if (activeInviteLink.isNotBlank()) ProfilePalette.EmeraldLight else ProfilePalette.Neutral500
                                 )
                             }
 

@@ -29,7 +29,8 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.tasks.await
 
 class SanFlixRepository(
-    private val db: FirebaseFirestore?
+    private val db: FirebaseFirestore?,
+    val initError: String? = null
 ) {
 
     val isConfigured: Boolean
@@ -45,7 +46,9 @@ class SanFlixRepository(
         crossinline block: suspend (FirebaseFirestore) -> T
     ): Result<T> {
         val firestore = db ?: return Result.failure(
-            IllegalStateException("Firebase is not configured in this APK build (google-services.json missing).")
+            IllegalStateException(
+                initError ?: "Firebase is not configured in this APK build (google-services.json missing)."
+            )
         )
         return try {
             Result.success(block(firestore))
@@ -240,6 +243,8 @@ class SanFlixRepository(
                 val downloadUrl = (data["download_url"] as? String
                     ?: data["downloadUrl"] as? String
                     ?: data["apk_url"] as? String).orEmpty().trim()
+                val inviteLink = (data["invite_link"] as? String
+                    ?: data["inviteLink"] as? String).orEmpty().trim()
                 val sizeLabel = (data["size_label"] as? String
                     ?: data["sizeLabel"] as? String).orEmpty().trim()
                 val mandatory = (data["mandatory"] as? Boolean) ?: false
@@ -257,6 +262,7 @@ class SanFlixRepository(
                         versionCode = versionCode,
                         releaseNotes = releaseNotes,
                         downloadUrl = downloadUrl,
+                        inviteLink = inviteLink,
                         sizeLabel = sizeLabel,
                         mandatory = mandatory,
                         updatedAt = updatedAt
@@ -426,6 +432,61 @@ class SanFlixRepository(
         awaitClose { registration.remove() }
     }
 
+    fun observeUserProfile(userId: String): Flow<UserProfile?> = callbackFlow {
+        val firestore = db
+        if (firestore == null || userId.isBlank()) {
+            trySend(null)
+            close()
+            return@callbackFlow
+        }
+        val path = "users/$userId"
+        val registration = firestore.collection("users")
+            .document(userId)
+            .addSnapshotListener { snapshot, error ->
+                if (error != null) {
+                    close(handleFirestoreError(error, OperationType.GET, path))
+                    return@addSnapshotListener
+                }
+                val profile = snapshot?.toObject(
+                    UserProfile::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+                trySend(profile)
+            }
+        awaitClose { registration.remove() }
+    }
+
+    suspend fun fetchUserProfile(userId: String): UserProfile? {
+        val firestore = db
+        if (firestore == null || userId.isBlank()) return null
+        return runCatching {
+            firestore.collection("users")
+                .document(userId)
+                .get()
+                .await()
+                .toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }.getOrNull()
+    }
+
+    suspend fun updateUserAdminControls(
+        userId: String,
+        displayName: String,
+        blocked: Boolean,
+        dataSaverEnabled: Boolean
+    ): Result<Unit> = runFirestoreCatching(OperationType.UPDATE, "users/$userId") { firestore ->
+        require(userId.isNotBlank()) { "User ID is required" }
+        val payload = mapOf(
+            "displayName" to displayName.trim().ifBlank { "SanFlix Viewer" }.take(100),
+            "blocked" to blocked,
+            "dataSaverEnabled" to dataSaverEnabled,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        firestore.collection("users")
+            .document(userId.trim())
+            .set(payload, SetOptions.merge())
+            .await()
+    }
+
     suspend fun submitBrokenLinkReport(
         contentId: String,
         collection: String,
@@ -485,6 +546,15 @@ class SanFlixRepository(
             )
             .await()
     }
+
+    suspend fun deleteBrokenLinkReport(reportId: String): Result<Unit> =
+        runFirestoreCatching(OperationType.DELETE, "reports/$reportId") { firestore ->
+            require(reportId.isNotBlank()) { "Report ID is required" }
+            firestore.collection("reports")
+                .document(reportId.trim())
+                .delete()
+                .await()
+        }
 
     fun observeMyList(userId: String): Flow<List<MyListEntry>> = callbackFlow {
         val firestore = db
@@ -823,6 +893,10 @@ class SanFlixRepository(
                     "isLive" to (pkg.isLive || pkg.isMatureLive),
                     "series" to (targetCollection == "web_series"),
                     "episodes" to serializedEpisodes,
+                    "languageLinks" to pkg.languageLinks
+                        .mapKeys { it.key.trim() }
+                        .mapValues { it.value.trim() }
+                        .filter { it.key.isNotEmpty() && it.value.isNotEmpty() },
                     "published" to pkg.published,
                     "createdAt" to FieldValue.serverTimestamp()
                 )
@@ -1008,19 +1082,32 @@ class SanFlixRepository(
             expiredRefs.size
         }
 
+    suspend fun deleteNotification(notificationId: String): Result<Unit> =
+        runFirestoreCatching(OperationType.DELETE, "notifications/$notificationId") { firestore ->
+            require(notificationId.isNotBlank()) { "Notification ID is required" }
+            firestore.collection("notifications")
+                .document(notificationId.trim())
+                .delete()
+                .await()
+        }
+
     suspend fun publishOtaRelease(
         latestVersion: String,
         apkUrl: String,
-        releaseNotes: String
+        releaseNotes: String,
+        inviteLink: String = ""
     ): Result<Unit> = runFirestoreCatching(OperationType.WRITE, "admin_config/app_update") { firestore ->
         val cleanVersion = latestVersion.trim().removePrefix("v").removePrefix("V")
         val cleanUrl = apkUrl.trim()
         val cleanNotes = releaseNotes.trim()
+        val cleanInvite = inviteLink.trim()
         val payload = mapOf(
             "latest_version" to cleanVersion,
             "apk_url" to cleanUrl,
             "download_url" to cleanUrl,
             "release_notes" to cleanNotes,
+            "invite_link" to cleanInvite,
+            "inviteLink" to cleanInvite,
             "updatedAt" to FieldValue.serverTimestamp()
         )
         firestore.collection("admin_config")
@@ -1209,6 +1296,15 @@ class SanFlixRepository(
                 ?: (data["is_series"] as? Boolean)
                 ?: defaultIsSeries,
             episodes = episodes,
+            languageLinks = ((data["languageLinks"] ?: data["language_links"]) as? Map<*, *>)
+                ?.entries
+                ?.mapNotNull { entry ->
+                    val k = entry.key?.toString()?.trim().orEmpty()
+                    val v = entry.value?.toString()?.trim().orEmpty()
+                    if (k.isNotEmpty() && v.isNotEmpty()) k to v else null
+                }
+                ?.toMap()
+                .orEmpty(),
             published = (data["published"] as? Boolean) ?: true,
             createdAtMillis = createdAtMs
         )

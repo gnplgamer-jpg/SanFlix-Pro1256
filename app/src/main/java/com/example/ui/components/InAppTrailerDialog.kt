@@ -325,7 +325,21 @@ fun InAppTrailerDialog(
                                                     view: WebView?,
                                                     request: WebResourceRequest?
                                                 ): Boolean {
+                                                    val target = request?.url?.toString().orEmpty()
                                                     val host = request?.url?.host?.lowercase().orEmpty()
+                                                    if (host.contains("accounts.google.com") ||
+                                                        ((host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com")) &&
+                                                            target.contains("signin", ignoreCase = true))
+                                                    ) {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)).apply {
+                                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                                }
+                                                            )
+                                                        }
+                                                        return true
+                                                    }
                                                     return !(host.endsWith("youtube.com") ||
                                                         host.endsWith("youtu.be") ||
                                                         host.endsWith("youtube-nocookie.com") ||

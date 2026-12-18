@@ -151,6 +151,9 @@ internal fun AdminContentInjectorTab(
     var server4Url by remember { mutableStateOf("") }
 
     var directStreamingMode by remember { mutableStateOf(true) }
+    var languageLinks by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var langInputName by remember { mutableStateOf("Hindi") }
+    var langInputUrl by remember { mutableStateOf("") }
     var trailerYoutubeId by remember { mutableStateOf("") }
     var download480p by remember { mutableStateOf("") }
     var download720p by remember { mutableStateOf("") }
@@ -202,6 +205,7 @@ internal fun AdminContentInjectorTab(
         server3Url = pkg.server3Url
         server4Url = pkg.server4Url
         directStreamingMode = pkg.directStreamingMode
+        languageLinks = pkg.languageLinks
         trailerYoutubeId = pkg.trailerYoutubeId
         download480p = pkg.download480p
         download720p = pkg.download720p
@@ -273,7 +277,11 @@ internal fun AdminContentInjectorTab(
             isFeatured = isFeatured,
             isLive = effectiveCollection == "live_tv" || isMatureLive,
             autoPushAlert = autoPushAlert,
-            episodes = cleanedEpisodes
+            episodes = cleanedEpisodes,
+            languageLinks = languageLinks
+                .mapKeys { it.key.trim() }
+                .mapValues { sanitize(it.value) }
+                .filter { it.key.isNotEmpty() && it.value.isNotEmpty() }
         )
     }
 
@@ -1134,6 +1142,176 @@ internal fun AdminContentInjectorTab(
                     onSelect = { streamType = it },
                     testTag = "admin_stream_type_dropdown"
                 )
+
+                HorizontalDivider(color = AdminPalette.Border)
+
+                // Multi-Language Video Links (optional per-language stream URLs)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Multi-Language Video Links (Optional)",
+                        fontFamily = OutfitFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.5.sp,
+                        letterSpacing = 0.5.sp,
+                        color = Color(0xFFE5E5E5)
+                    )
+                    Text(
+                        text = "Add separate stream URLs per language (Hindi, English, Tamil, Telugu, Dual Audio, etc.) so viewers can switch audio versions inside the player.",
+                        fontFamily = PlusJakartaFontFamily,
+                        fontSize = 10.sp,
+                        color = AdminPalette.TextMuted
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("Hindi", "English", "Tamil", "Telugu", "Dual Audio", "Bhojpuri", "Bengali", "Marathi", "Japanese")
+                            .forEach { presetLang ->
+                                val active = langInputName.equals(presetLang, ignoreCase = true)
+                                Surface(
+                                    onClick = { langInputName = presetLang },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (active) AdminPalette.Crimson.copy(alpha = 0.22f) else AdminPalette.InputBg,
+                                    border = BorderStroke(1.dp, if (active) AdminPalette.Crimson else AdminPalette.Border),
+                                    modifier = Modifier.testTag("admin_lang_chip_${presetLang.lowercase().replace(" ", "_")}")
+                                ) {
+                                    Text(
+                                        text = presetLang,
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                        fontSize = 10.sp,
+                                        color = if (active) Color.White else AdminPalette.TextSecondary,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        AdminLabeledInput(
+                            label = "Language",
+                            value = langInputName,
+                            onValueChange = { langInputName = it },
+                            placeholder = "Hindi",
+                            modifier = Modifier.weight(0.9f),
+                            testTag = "admin_lang_link_name"
+                        )
+                        AdminLabeledInput(
+                            label = "Language Stream URL",
+                            value = langInputUrl,
+                            onValueChange = { langInputUrl = it },
+                            placeholder = "https://.../hindi.mp4 or .m3u8",
+                            modifier = Modifier.weight(1.5f),
+                            testTag = "admin_lang_link_url"
+                        )
+                    }
+
+                    Surface(
+                        onClick = {
+                            val cleanLang = langInputName.trim()
+                            val cleanUrl = com.example.player.StreamLinkResolver.sanitizeInputUrl(langInputUrl)
+                                .ifBlank { langInputUrl.trim() }
+                            if (cleanLang.isEmpty() || cleanUrl.isEmpty()) {
+                                onToast("Enter both language name and stream URL")
+                                return@Surface
+                            }
+                            languageLinks = languageLinks + (cleanLang to cleanUrl)
+                            langInputUrl = ""
+                            onToast("Added $cleanLang video link")
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        color = AdminPalette.BlueAccent.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, AdminPalette.BlueAccent.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_add_lang_link_btn")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Add,
+                                contentDescription = "Add language stream",
+                                tint = Color(0xFF93C5FD),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(5.dp))
+                            Text(
+                                text = "+ Add / Update Language Stream",
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = Color(0xFFDBEAFE)
+                            )
+                        }
+                    }
+
+                    if (languageLinks.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            languageLinks.forEach { (langKey, urlVal) ->
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = AdminPalette.InputBg,
+                                    border = BorderStroke(1.dp, AdminPalette.Border),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = AdminPalette.Crimson.copy(alpha = 0.2f)
+                                        ) {
+                                            Text(
+                                                text = langKey,
+                                                fontFamily = PlusJakartaFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                                color = Color(0xFFFCA5A5),
+                                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = urlVal,
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontSize = 10.sp,
+                                            color = AdminPalette.TextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        TestPreviewPillButton(
+                                            onClick = { triggerTestAndPreview(langKey, urlVal) }
+                                        )
+                                        Surface(
+                                            onClick = { languageLinks = languageLinks - langKey },
+                                            shape = RoundedCornerShape(7.dp),
+                                            color = Color(0xFFEF4444).copy(alpha = 0.18f),
+                                            modifier = Modifier.testTag("admin_remove_lang_${langKey.lowercase()}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Delete,
+                                                contentDescription = "Remove $langKey stream",
+                                                tint = Color(0xFFFCA5A5),
+                                                modifier = Modifier
+                                                    .padding(6.dp)
+                                                    .size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1322,6 +1500,8 @@ internal fun AdminContentInjectorTab(
                                 server3Url = ""
                                 server4Url = ""
                                 episodes = emptyList()
+                                languageLinks = emptyMap()
+                                langInputUrl = ""
                                 autoPushAlert = true
                                 previewUrl = null
                                 previewLabel = null
@@ -1751,6 +1931,7 @@ internal fun AdminPublishedItem.toContentPackage(editMode: Boolean): AdminConten
         isFeatured = isFeatured,
         isLive = isLive,
         autoPushAlert = !editMode,
-        episodes = episodes
+        episodes = episodes,
+        languageLinks = languageLinks
     )
 }

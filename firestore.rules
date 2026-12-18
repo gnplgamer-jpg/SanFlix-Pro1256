@@ -13,7 +13,8 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() &&
-        request.auth.token.email == 'chanelentertainment93@gmail.com' &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'chanelentertainment93@gmail.com' &&
         request.auth.token.email_verified == true;
     }
 
@@ -123,8 +124,12 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdmin();
       allow list: if isAdmin();
-      allow create, update: if isOwner(userId) && isValidUserProfile();
-      allow delete: if isOwner(userId);
+      allow create: if isOwner(userId) && isValidUserProfile() &&
+        (!('blocked' in request.resource.data) || request.resource.data.blocked == false);
+      allow update: if isAdmin() ||
+        (isOwner(userId) && isValidUserProfile() &&
+          !request.resource.data.diff(resource.data).affectedKeys().hasAny(['blocked']));
+      allow delete: if isOwner(userId) || isAdmin();
 
       match /my_list/{titleId} {
         allow get, list: if isOwner(userId);

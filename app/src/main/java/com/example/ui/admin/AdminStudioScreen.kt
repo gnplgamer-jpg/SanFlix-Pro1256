@@ -107,6 +107,14 @@ fun AdminStudioScreen(
     onToggleItemFeatured: (collection: String, docId: String, nextFeatured: Boolean, onResult: (Boolean, String) -> Unit) -> Unit,
     onDeleteItem: (collection: String, docId: String, onResult: (Boolean, String) -> Unit) -> Unit,
     onResolveBrokenLinkReport: (report: BrokenLinkReport, newStreamUrl: String, onResult: (Boolean, String) -> Unit) -> Unit,
+    onDeleteBrokenLinkReport: (report: BrokenLinkReport, onResult: (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "Removed") },
+    onUpdateAdminUser: (
+        userId: String,
+        displayName: String,
+        blocked: Boolean,
+        dataSaverEnabled: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) -> Unit = { _, _, _, _, cb -> cb(true, "Updated") },
     onSaveAdsConfig: (
         enableRealAds: Boolean,
         unityGameId: String,
@@ -122,10 +130,12 @@ fun AdminStudioScreen(
         type: String,
         onResult: (Boolean, String) -> Unit
     ) -> Unit,
+    onDeleteNotification: (AdminNotificationItem, (Boolean, String) -> Unit) -> Unit = { _, cb -> cb(true, "Deleted") },
     onPublishOtaRelease: (
         latestVersion: String,
         apkUrl: String,
         releaseNotes: String,
+        inviteLink: String,
         onResult: (Boolean, String) -> Unit
     ) -> Unit,
     onSaveTikTokSupport: (
@@ -326,126 +336,149 @@ fun AdminStudioScreen(
                     .padding(bottom = 36.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Compact Live Firebase Cloud Sync Status Banner (non-blocking — Admin Panel stays unlocked)
+                // Prominent Live Firebase Cloud Sync Status Banner
                 val cloudOk = firebaseSyncStatus.isAdminCloudConnected
-                val statusAccent = if (cloudOk) Color(0xFF22C55E) else Color(0xFFF59E0B)
+                val statusAccent = if (cloudOk) Color(0xFF22C55E) else Color(0xFFEF4444)
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = statusAccent.copy(alpha = 0.11f),
-                    border = BorderStroke(1.dp, statusAccent.copy(alpha = 0.35f)),
+                    shape = RoundedCornerShape(14.dp),
+                    color = statusAccent.copy(alpha = 0.13f),
+                    border = BorderStroke(1.2.dp, statusAccent.copy(alpha = 0.5f)),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("admin_firebase_sync_banner")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(statusAccent)
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(statusAccent)
+                                    )
+                                    Text(
+                                        text = if (cloudOk) {
+                                            "Firebase Cloud Live • ${firebaseSyncStatus.cloudItemsCount} Cloud items"
+                                        } else {
+                                            "Firebase Disconnected — Device Only Mode!"
+                                        },
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 12.5.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                                 Text(
-                                    text = if (cloudOk) {
-                                        "Firebase Cloud Live • ${firebaseSyncStatus.cloudItemsCount} Cloud items"
-                                    } else {
-                                        "Local Device Mode (Not Syncing to Cloud)"
+                                    text = when {
+                                        firebaseSyncStatus.isSyncing -> "Syncing your local uploads to Firebase Cloud..."
+                                        !firebaseSyncStatus.firebaseConfigured -> "Firebase init issue: ${firebaseSyncStatus.lastSyncError ?: "Config not loaded"}"
+                                        !firebaseSyncStatus.lastSyncError.isNullOrBlank() -> "Firebase error: ${firebaseSyncStatus.lastSyncError}"
+                                        cloudOk && firebaseSyncStatus.pendingLocalCount > 0 -> "Signed in (${firebaseSyncStatus.signedInEmail}) • ${firebaseSyncStatus.pendingLocalCount} local item(s) ready to upload"
+                                        cloudOk -> "Connected as ${firebaseSyncStatus.signedInEmail} • All uploads go live to all users"
+                                        firebaseSyncStatus.signedInEmail != null -> "Signed in as ${firebaseSyncStatus.signedInEmail}. Sign in with chanelentertainment93@gmail.com for Cloud uploads."
+                                        firebaseSyncStatus.pendingLocalCount > 0 -> "${firebaseSyncStatus.pendingLocalCount} item(s) saved only on this device! Connect Admin Gmail below to auto-upload all to Firebase."
+                                        else -> "Sign in with Admin Gmail (chanelentertainment93@gmail.com) before uploading so content saves to Firebase Cloud."
                                     },
                                     fontFamily = PlusJakartaFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.5.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
+                                    fontSize = 11.sp,
+                                    color = Color(0xFFE5E5E5),
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = when {
-                                    firebaseSyncStatus.isSyncing -> "Syncing pending items to Firebase Firestore..."
-                                    !firebaseSyncStatus.lastSyncError.isNullOrBlank() -> "Sync notice: ${firebaseSyncStatus.lastSyncError}"
-                                    cloudOk && firebaseSyncStatus.pendingLocalCount > 0 -> "${firebaseSyncStatus.pendingLocalCount} local item(s) waiting to upload to Cloud"
-                                    cloudOk -> "All movies, series & Live TV save permanently to Firebase"
-                                    firebaseSyncStatus.signedInEmail != null -> "Signed in as ${firebaseSyncStatus.signedInEmail}. Use Admin Google account for Cloud writes"
-                                    firebaseSyncStatus.pendingLocalCount > 0 -> "${firebaseSyncStatus.pendingLocalCount} item(s) saved only on this device. Connect Firebase to prevent loss"
-                                    else -> "Connect Admin Google account so published movies save permanently to Firebase"
-                                },
-                                fontFamily = PlusJakartaFontFamily,
-                                fontSize = 10.5.sp,
-                                color = AdminPalette.TextSecondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (!cloudOk) {
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.padding(start = 8.dp)
-                            ) {
+
+                            if (cloudOk && firebaseSyncStatus.pendingLocalCount > 0) {
                                 Surface(
-                                    onClick = onConnectFirebaseCloud,
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = Color(0xFFF59E0B),
-                                    modifier = Modifier.testTag("admin_connect_firebase_btn")
+                                    onClick = {
+                                        onSyncPendingToFirebase { _, msg -> showToast(msg) }
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFF22C55E),
+                                    modifier = Modifier
+                                        .padding(start = 8.dp)
+                                        .testTag("admin_sync_pending_btn")
                                 ) {
                                     Text(
-                                        text = "Connect",
+                                        text = "Sync (${firebaseSyncStatus.pendingLocalCount})",
                                         fontFamily = PlusJakartaFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 11.5.sp,
                                         color = Color.Black,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
-                                }
-                                Surface(
-                                    onClick = onWebGoogleSignIn,
-                                    shape = RoundedCornerShape(9.dp),
-                                    color = Color.White.copy(alpha = 0.12f),
-                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.25f)),
-                                    modifier = Modifier.testTag("admin_web_google_login_btn")
-                                ) {
-                                    Text(
-                                        text = "Web Login",
-                                        fontFamily = PlusJakartaFontFamily,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 10.5.sp,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
                                     )
                                 }
                             }
-                        } else if (firebaseSyncStatus.pendingLocalCount > 0) {
-                            Surface(
-                                onClick = {
-                                    onSyncPendingToFirebase { _, msg -> showToast(msg) }
-                                },
-                                shape = RoundedCornerShape(9.dp),
-                                color = Color(0xFF22C55E),
-                                modifier = Modifier
-                                    .padding(start = 8.dp)
-                                    .testTag("admin_sync_pending_btn")
+                        }
+
+                        if (!cloudOk) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "Sync Now",
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 11.sp,
-                                    color = Color.Black,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
+                                Surface(
+                                    onClick = onConnectFirebaseCloud,
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = Color(0xFF22C55E),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("admin_connect_firebase_btn")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Connect Google",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.sp,
+                                            color = Color.Black
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    onClick = onWebGoogleSignIn,
+                                    shape = RoundedCornerShape(11.dp),
+                                    color = Color(0xFF2563EB),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("admin_web_google_login_btn")
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(vertical = 12.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Web Gmail Login",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 12.sp,
+                                            color = Color.White
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
@@ -489,18 +522,22 @@ fun AdminStudioScreen(
                     )
 
                     AdminStudioTab.USERS -> AdminUsersTab(
-                        users = registeredUsers
+                        users = registeredUsers,
+                        onUpdateUser = onUpdateAdminUser,
+                        onToast = showToast
                     )
 
                     AdminStudioTab.NOTIFICATIONS -> AdminAlertsTab(
                         notifications = notifications,
                         onSendManualAlert = onSendManualAlert,
+                        onDeleteNotification = onDeleteNotification,
                         onToast = showToast
                     )
 
                     AdminStudioTab.REPORTS -> AdminReportsTab(
                         reports = brokenLinkReports,
                         onResolveReport = onResolveBrokenLinkReport,
+                        onDeleteReport = onDeleteBrokenLinkReport,
                         onToast = showToast
                     )
 

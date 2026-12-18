@@ -28,6 +28,7 @@ data class AppUpdateConfig(
     val versionCode: Int = 0,
     val releaseNotes: List<String> = emptyList(),
     val downloadUrl: String = "",
+    val inviteLink: String = "",
     val sizeLabel: String = "",
     val mandatory: Boolean = false,
     val updatedAt: Timestamp? = null
@@ -80,7 +81,8 @@ data class AdminPublishedItem(
     val download1080p: String = "",
     val downloadHdr: String = "",
     val matureRestricted: Boolean = false,
-    val episodes: List<EpisodeItem> = emptyList()
+    val episodes: List<EpisodeItem> = emptyList(),
+    val languageLinks: Map<String, String> = emptyMap()
 )
 
 data class AdminContentPackage(
@@ -117,7 +119,8 @@ data class AdminContentPackage(
     val isLive: Boolean = false,
     val autoPushAlert: Boolean = true,
     val published: Boolean = true,
-    val episodes: List<EpisodeItem> = emptyList()
+    val episodes: List<EpisodeItem> = emptyList(),
+    val languageLinks: Map<String, String> = emptyMap()
 )
 
 @Keep
@@ -225,6 +228,7 @@ data class CatalogTitle(
     val topTenRank: Int = 0,
     val series: Boolean = false,
     val episodes: List<EpisodeItem> = emptyList(),
+    val languageLinks: Map<String, String> = emptyMap(),
     val published: Boolean = true,
     val createdAtMillis: Long = 0L
 )
@@ -295,6 +299,7 @@ data class UserProfile(
     val email: String = "",
     val selectedTheme: String = "CRIMSON_BLACK",
     val dataSaverEnabled: Boolean = false,
+    val blocked: Boolean = false,
     val updatedAt: Timestamp? = null
 )
 
@@ -345,5 +350,6 @@ data class PlaybackRequest(
     val liveStream: Boolean = false,
     val startPositionMs: Long = 0L,
     val artworkUrl: String = "",
-    val catalogTitle: CatalogTitle? = null
+    val catalogTitle: CatalogTitle? = null,
+    val languageLinks: Map<String, String> = emptyMap()
 )

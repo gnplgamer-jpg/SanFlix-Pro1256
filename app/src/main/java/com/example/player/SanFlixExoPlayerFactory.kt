@@ -16,7 +16,9 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.AdaptiveTrackSelection
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.video.MediaCodecVideoDecoderException
 import androidx.media3.extractor.DefaultExtractorsFactory
 import okhttp3.OkHttpClient
@@ -87,7 +89,8 @@ object SanFlixExoPlayerFactory {
         dataSaverEnabled: Boolean = false,
         disableVideoTrack: Boolean = false
     ): DefaultTrackSelector {
-        return DefaultTrackSelector(context.applicationContext).apply {
+        val adaptiveFactory = AdaptiveTrackSelection.Factory()
+        return DefaultTrackSelector(context.applicationContext, adaptiveFactory).apply {
             parameters = buildUponParameters()
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
@@ -143,8 +146,11 @@ object SanFlixExoPlayerFactory {
             .setBackBuffer(5_000, false)
             .build()
 
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(appCtx).build()
+
         val builder = ExoPlayer.Builder(appCtx, createRenderersFactory(appCtx))
             .setTrackSelector(createTrackSelector(appCtx, dataSaverEnabled, disableVideoTrack))
+            .setBandwidthMeter(bandwidthMeter)
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
 

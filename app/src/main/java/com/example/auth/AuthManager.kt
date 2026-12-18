@@ -34,6 +34,18 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "SanFlixAuth"
+const val SANFLIX_ADMIN_EMAIL = "chanelentertainment93@gmail.com"
+
+fun FirebaseUser?.resolveEffectiveEmail(): String? {
+    if (this == null) return null
+    val direct = email?.trim()
+    if (!direct.isNullOrEmpty()) return direct
+    return providerData.firstOrNull { !it.email.isNullOrBlank() }?.email?.trim()
+}
+
+fun FirebaseUser?.isSanFlixAdmin(): Boolean {
+    return this != null && resolveEffectiveEmail().equals(SANFLIX_ADMIN_EMAIL, ignoreCase = true)
+}
 
 private fun isFirebaseReady(context: Context): Boolean =
     FirebaseBootstrap.isFirebaseReady(context)
@@ -82,8 +94,9 @@ suspend fun attemptAutoSignIn(
             val user = Firebase.auth.signInWithCredential(firebaseCred).await().user
             if (user != null) {
                 runCatching { user.reload().await() }
+                runCatching { user.getIdToken(true).await() }
             }
-            user
+            Firebase.auth.currentUser ?: user
         } else {
             null
         }
@@ -134,13 +147,13 @@ suspend fun onGoogleSignInClicked(
             val googleCred = GoogleIdTokenCredential.createFrom(credential.data)
             val firebaseCred = GoogleAuthProvider.getCredential(googleCred.idToken, null)
             val user = Firebase.auth.signInWithCredential(firebaseCred).await().user
-                ?: return Result.failure(
-                    IllegalStateException("Google Sign-In succeeded but user session was empty.")
-                )
+                ?: return signInWithGoogleWebOAuth(activity)
             runCatching { user.reload().await() }
-            Result.success(user)
+            runCatching { user.getIdToken(true).await() }
+            Result.success(Firebase.auth.currentUser ?: user)
         } else {
-            Result.failure(IllegalStateException("Unexpected credential type received."))
+            Log.w(TAG, "Non-GoogleIdToken credential type (${credential.type}) — falling back to Google Web OAuth")
+            signInWithGoogleWebOAuth(activity)
         }
     } catch (e: CancellationException) {
         throw e
@@ -162,8 +175,8 @@ suspend fun onGoogleSignInClicked(
         Log.w("Auth", "Credential Manager error (${e.type}) — launching Google Web OAuth fallback", e)
         signInWithGoogleWebOAuth(activity)
     } catch (e: Exception) {
-        Log.e("Auth", "Google Sign-In failed: ${e.message}", e)
-        Result.failure(e)
+        Log.w("Auth", "Google Sign-In failed (${e.javaClass.simpleName}: ${e.message}) — trying Web OAuth fallback", e)
+        signInWithGoogleWebOAuth(activity)
     }
 }
 
@@ -180,24 +193,44 @@ suspend fun signInWithGoogleWebOAuth(activity: Activity): Result<FirebaseUser> {
                 IllegalStateException("Firebase is not configured in this APK build.")
             )
         }
-        val provider = OAuthProvider.newBuilder("google.com")
-            .setScopes(listOf("email", "profile"))
-            .addCustomParameter("prompt", "select_account")
-            .build()
-        val authResult = Firebase.auth
-            .startActivityForSignInWithProvider(activity, provider)
-            .await()
+        val auth = Firebase.auth
+        val pendingResult = runCatching { auth.pendingAuthResult?.await() }.getOrNull()
+        val authResult = pendingResult ?: run {
+            val provider = OAuthProvider.newBuilder("google.com")
+                .setScopes(listOf("email", "profile"))
+                .addCustomParameter("prompt", "select_account")
+                .build()
+            auth.startActivityForSignInWithProvider(activity, provider).await()
+        }
         val user = authResult.user
             ?: return Result.failure(
-                IllegalStateException("Google Web Login succeeded but user session was empty.")
+                IllegalStateException("Google Web Login finished but user session was empty. Please try again.")
             )
         runCatching { user.reload().await() }
-        Result.success(user)
+        runCatching { user.getIdToken(true).await() }
+        Result.success(auth.currentUser ?: user)
     } catch (e: CancellationException) {
         throw e
+    } catch (e: android.content.ActivityNotFoundException) {
+        Log.e("Auth", "No browser available for Google Web OAuth", e)
+        Result.failure(IllegalStateException("No web browser found on this device to open Google Sign-In."))
+    } catch (e: com.google.firebase.auth.FirebaseAuthException) {
+        Log.e("Auth", "Firebase Web OAuth error [${e.errorCode}]: ${e.message}", e)
+        val friendly = when (e.errorCode) {
+            "ERROR_WEB_CONTEXT_CANCELED", "ERROR_CANCELED" ->
+                "Google Web Login was closed before finishing."
+            "ERROR_NETWORK_REQUEST_FAILED" ->
+                "Network error connecting to Google Sign-In. Check your internet and retry."
+            "ERROR_WEB_INTERNAL_ERROR", "ERROR_INTERNAL_ERROR" ->
+                "Google Sign-In could not open Chrome/WebView cleanly. Please check Chrome or internet connection and try again."
+            else -> e.message?.takeIf { it.isNotBlank() } ?: "Google Web Login failed (${e.errorCode})."
+        }
+        Result.failure(IllegalStateException(friendly, e))
     } catch (e: Exception) {
         Log.e("Auth", "Google Web OAuth sign-in failed: ${e.message}", e)
-        Result.failure(e)
+        val msg = e.message?.takeIf { it.isNotBlank() && !it.contains("unexpected", ignoreCase = true) }
+            ?: "Google Sign-In could not complete. Check your internet or Chrome browser and try again."
+        Result.failure(IllegalStateException(msg, e))
     }
 }
 

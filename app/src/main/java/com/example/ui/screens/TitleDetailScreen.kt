@@ -1,9 +1,12 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -52,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +80,7 @@ import com.example.ui.theme.PlusJakartaFontFamily
 import com.example.util.ContentSuggestionEngine
 import com.example.util.DownloadDispatchResult
 import com.example.util.SanFlixDownloadHelper
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -100,6 +105,7 @@ fun TitleDetailScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
     val availableSeasons = remember(title.id, title.episodes) {
         title.episodes.map { it.season.coerceAtLeast(1) }.distinct().sorted().ifEmpty { listOf(1) }
     }
@@ -189,6 +195,7 @@ fun TitleDetailScreen(
     val isLoadingDetails = false
     var selectedServer by remember(title.id, availableServers) { mutableStateOf(availableServers.first()) }
     var selectedDownloadQuality by remember(title.id) { mutableStateOf<String?>(null) }
+    var pendingDownloadQuality by remember(title.id) { mutableStateOf<String?>(null) }
     var isSynopsisExpanded by remember(title.id) { mutableStateOf(false) }
     var showReportDialog by remember(title.id) { mutableStateOf(false) }
     var showTrailerDialog by remember(title.id) { mutableStateOf(false) }
@@ -208,6 +215,54 @@ fun TitleDetailScreen(
                 streamUrl = activeUrl,
                 backupStreamUrls = remainingBackups
             )
+        }
+    }
+
+    val startQualityDownload: (String) -> Unit = { requestedQuality ->
+        Toast.makeText(
+            context,
+            "Preparing $requestedQuality download...",
+            Toast.LENGTH_SHORT
+        ).show()
+        coroutineScope.launch {
+            when (
+                val dispatch = SanFlixDownloadHelper.enqueueSmartDownloadWithFallback(
+                    context = context,
+                    catalogTitle = resolvedTitleForPlayback,
+                    requestedQuality = requestedQuality
+                )
+            ) {
+                is DownloadDispatchResult.Enqueued -> {
+                    val msg = if (dispatch.usedFallback) {
+                        "$requestedQuality unavailable — Auto-downloading ${dispatch.effectiveQuality} (${dispatch.fileName})"
+                    } else {
+                        "Downloading ${dispatch.effectiveQuality} to Downloads (${dispatch.fileName})"
+                    }
+                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                }
+                is DownloadDispatchResult.OpenedExternal -> {
+                    Toast.makeText(context, dispatch.reason, Toast.LENGTH_SHORT).show()
+                }
+                is DownloadDispatchResult.Unavailable -> {
+                    Toast.makeText(context, dispatch.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val queuedQuality = pendingDownloadQuality
+        pendingDownloadQuality = null
+        if (granted && queuedQuality != null) {
+            startQualityDownload(queuedQuality)
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                "Storage permission is required on Android 6-10 to save videos to Downloads.",
+                Toast.LENGTH_LONG
+            ).show()
         }
     }
 
@@ -493,35 +548,18 @@ fun TitleDetailScreen(
                     )
                 }
 
-                // 3. DOWNLOAD OPTIONS: 480p / 720p / 1080p (+ HDR) via Native Android DownloadManager
+                // 3. DOWNLOAD OPTIONS: 480p / 720p / 1080p (+ HDR) with Auto-Resolution Fallback & Scoped Storage
                 item(key = "detail_download_options") {
                     DownloadOptionsSection(
                         options = downloadOptions,
                         selectedQuality = selectedDownloadQuality,
                         onSelectQuality = { option ->
                             selectedDownloadQuality = option.quality
-                            val targetUrl = option.url.ifBlank { resolvedTitleForPlayback.streamUrl }
-                            when (
-                                val dispatch = SanFlixDownloadHelper.enqueueMovieDownload(
-                                    context = context,
-                                    title = title.title,
-                                    qualityLabel = option.quality,
-                                    rawUrl = targetUrl
-                                )
-                            ) {
-                                is DownloadDispatchResult.Enqueued -> {
-                                    Toast.makeText(
-                                        context,
-                                        "Downloading ${option.quality} to Downloads (${dispatch.fileName})",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                                is DownloadDispatchResult.OpenedExternal -> {
-                                    Toast.makeText(context, dispatch.reason, Toast.LENGTH_SHORT).show()
-                                }
-                                is DownloadDispatchResult.Unavailable -> {
-                                    Toast.makeText(context, dispatch.message, Toast.LENGTH_SHORT).show()
-                                }
+                            if (SanFlixDownloadHelper.needsLegacyStoragePermission(context)) {
+                                pendingDownloadQuality = option.quality
+                                storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                            } else {
+                                startQualityDownload(option.quality)
                             }
                         }
                     )

@@ -1,5 +1,9 @@
 package com.example.ui.admin
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,13 +19,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,8 +63,17 @@ import com.example.ui.theme.PlusJakartaFontFamily
 // =====================================================================
 @Composable
 internal fun AdminUsersTab(
-    users: List<UserProfile>
+    users: List<UserProfile>,
+    onUpdateUser: (
+        userId: String,
+        displayName: String,
+        blocked: Boolean,
+        dataSaverEnabled: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) -> Unit,
+    onToast: (String) -> Unit
 ) {
+    val blockedCount = remember(users) { users.count { it.blocked } }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AdminSectionCard {
             Row(
@@ -75,7 +93,11 @@ internal fun AdminUsersTab(
                         color = Color.White
                     )
                     Text(
-                        text = "Google-synced profiles from Firestore /users (Guest viewers remain anonymous on-device).",
+                        text = if (blockedCount > 0) {
+                            "${users.size} synced users • $blockedCount blocked • Edit name, HD/Lite mode, or Block access."
+                        } else {
+                            "Google-synced profiles from /users • Edit name, switch HD/Lite mode, or Block access."
+                        },
                         fontFamily = PlusJakartaFontFamily,
                         fontSize = 11.sp,
                         color = AdminPalette.TextSecondary
@@ -106,59 +128,254 @@ internal fun AdminUsersTab(
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 users.forEach { user ->
-                    AdminSectionCard {
-                        Row(
+                    var isEditing by remember(user.id) { mutableStateOf(false) }
+                    var draftName by remember(user.id, user.displayName) {
+                        mutableStateOf(user.displayName.ifBlank { "SanFlix Viewer" })
+                    }
+                    var isUpdating by remember(user.id) { mutableStateOf(false) }
+
+                    AdminSectionCard(
+                        borderColor = if (user.blocked) AdminPalette.Crimson.copy(alpha = 0.55f)
+                        else AdminPalette.Border
+                    ) {
+                        Column(
                             modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(AdminPalette.Crimson.copy(alpha = 0.18f))
-                                    .border(1.dp, AdminPalette.Crimson.copy(alpha = 0.45f), CircleShape),
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Person,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(20.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (user.blocked) Color(0xFFEF4444).copy(alpha = 0.25f)
+                                            else AdminPalette.Crimson.copy(alpha = 0.18f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (user.blocked) Color(0xFFEF4444) else AdminPalette.Crimson.copy(alpha = 0.45f),
+                                            CircleShape
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (user.blocked) Icons.Filled.Block else Icons.Filled.Person,
+                                        contentDescription = null,
+                                        tint = if (user.blocked) Color(0xFFFCA5A5) else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = user.displayName.ifBlank { "SanFlix Viewer" },
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp,
+                                        color = if (user.blocked) Color(0xFFFCA5A5) else Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = user.email.ifBlank { user.id },
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontSize = 11.sp,
+                                        color = AdminPalette.TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (user.blocked) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = AdminPalette.Crimson.copy(alpha = 0.22f),
+                                        border = BorderStroke(1.dp, AdminPalette.Crimson.copy(alpha = 0.55f))
+                                    ) {
+                                        Text(
+                                            text = "BLOCKED",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.sp,
+                                            color = Color(0xFFFCA5A5),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (user.dataSaverEnabled) AdminPalette.Emerald.copy(alpha = 0.18f)
+                                        else Color.White.copy(alpha = 0.07f)
+                                    ) {
+                                        Text(
+                                            text = if (user.dataSaverEnabled) "LITE MODE" else "HD MODE",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            color = if (user.dataSaverEnabled) AdminPalette.Emerald else AdminPalette.TextSecondary,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                }
                             }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = user.displayName.ifBlank { "SanFlix Viewer" },
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.5.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = user.email.ifBlank { user.id },
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontSize = 11.sp,
-                                    color = AdminPalette.TextSecondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+
+                            if (isEditing) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AdminInputField(
+                                        value = draftName,
+                                        onValueChange = { draftName = it },
+                                        placeholder = "User display name",
+                                        modifier = Modifier.weight(1f),
+                                        testTag = "admin_user_name_input_${user.id}"
+                                    )
+                                    Surface(
+                                        onClick = {
+                                            if (isUpdating) return@Surface
+                                            isUpdating = true
+                                            onUpdateUser(
+                                                user.id,
+                                                draftName,
+                                                user.blocked,
+                                                user.dataSaverEnabled
+                                            ) { ok, msg ->
+                                                isUpdating = false
+                                                if (ok) isEditing = false
+                                                onToast(msg)
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = AdminPalette.Emerald,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("admin_user_save_${user.id}")
+                                    ) {
+                                        Text(
+                                            text = if (isUpdating) "..." else "Save",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 11.sp,
+                                            color = Color.Black,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                        )
+                                    }
+                                }
                             }
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = if (user.dataSaverEnabled) AdminPalette.Emerald.copy(alpha = 0.18f)
-                                else Color.White.copy(alpha = 0.07f)
+
+                            HorizontalDivider(color = AdminPalette.Border)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = if (user.dataSaverEnabled) "LITE MODE" else "HD MODE",
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
-                                    color = if (user.dataSaverEnabled) AdminPalette.Emerald else AdminPalette.TextSecondary,
-                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
+                                Surface(
+                                    onClick = { isEditing = !isEditing },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = AdminPalette.BlueAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, AdminPalette.BlueAccent.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("admin_user_edit_${user.id}")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Edit,
+                                            contentDescription = "Edit user name",
+                                            tint = Color(0xFF93C5FD),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = if (isEditing) " Cancel" else " Edit",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 10.5.sp,
+                                            color = Color(0xFFDBEAFE)
+                                        )
+                                    }
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (isUpdating) return@Surface
+                                        isUpdating = true
+                                        val nextLite = !user.dataSaverEnabled
+                                        onUpdateUser(
+                                            user.id,
+                                            user.displayName.ifBlank { "SanFlix Viewer" },
+                                            user.blocked,
+                                            nextLite
+                                        ) { _, msg ->
+                                            isUpdating = false
+                                            onToast(msg)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = Color.White.copy(alpha = 0.06f),
+                                    border = BorderStroke(1.dp, AdminPalette.Border),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("admin_user_mode_${user.id}")
+                                ) {
+                                    Text(
+                                        text = if (user.dataSaverEnabled) "Set HD" else "Set Lite",
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 10.5.sp,
+                                        color = Color(0xFFE4E4E7),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp)
+                                    )
+                                }
+
+                                Surface(
+                                    onClick = {
+                                        if (isUpdating) return@Surface
+                                        isUpdating = true
+                                        val nextBlocked = !user.blocked
+                                        onUpdateUser(
+                                            user.id,
+                                            user.displayName.ifBlank { "SanFlix Viewer" },
+                                            nextBlocked,
+                                            user.dataSaverEnabled
+                                        ) { _, msg ->
+                                            isUpdating = false
+                                            onToast(msg)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(9.dp),
+                                    color = if (user.blocked) AdminPalette.Emerald.copy(alpha = 0.18f)
+                                    else AdminPalette.Crimson.copy(alpha = 0.18f),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (user.blocked) AdminPalette.Emerald.copy(alpha = 0.5f)
+                                        else AdminPalette.Crimson.copy(alpha = 0.55f)
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("admin_user_block_${user.id}")
+                                ) {
+                                    Text(
+                                        text = if (user.blocked) "Unblock" else "Block",
+                                        fontFamily = PlusJakartaFontFamily,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        fontSize = 10.5.sp,
+                                        color = if (user.blocked) AdminPalette.Emerald else Color(0xFFFCA5A5),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 9.dp, horizontal = 6.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -182,6 +399,7 @@ internal fun AdminAlertsTab(
         type: String,
         onResult: (Boolean, String) -> Unit
     ) -> Unit,
+    onDeleteNotification: (AdminNotificationItem, (Boolean, String) -> Unit) -> Unit,
     onToast: (String) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
@@ -306,47 +524,76 @@ internal fun AdminAlertsTab(
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                notifications.take(12).forEach { alert ->
+                Text(
+                    text = "NOTIFICATION HISTORY (${notifications.size})",
+                    fontFamily = OutfitFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 0.8.sp,
+                    color = AdminPalette.TextSecondary
+                )
+                notifications.forEach { alert ->
                     AdminSectionCard {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, top = 8.dp, bottom = 10.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Text(
-                                    text = alert.title,
-                                    fontFamily = PlusJakartaFontFamily,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = Color.White.copy(alpha = 0.09f)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = alert.category,
+                                        text = alert.title,
                                         fontFamily = PlusJakartaFontFamily,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 9.sp,
-                                        color = Color(0xFFD4D4D8),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        fontSize = 12.sp,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
                                     )
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = Color.White.copy(alpha = 0.09f)
+                                    ) {
+                                        Text(
+                                            text = alert.category,
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 9.sp,
+                                            color = Color(0xFFD4D4D8),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
                                 }
+                                Text(
+                                    text = alert.message,
+                                    fontFamily = PlusJakartaFontFamily,
+                                    fontSize = 11.sp,
+                                    color = AdminPalette.TextSecondary
+                                )
                             }
-                            Text(
-                                text = alert.message,
-                                fontFamily = PlusJakartaFontFamily,
-                                fontSize = 11.sp,
-                                color = AdminPalette.TextSecondary
-                            )
+                            IconButton(
+                                onClick = {
+                                    onDeleteNotification(alert) { _, msg -> onToast(msg) }
+                                },
+                                modifier = Modifier.testTag("admin_delete_alert_${alert.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Delete,
+                                    contentDescription = "Delete notification ${alert.title}",
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -362,6 +609,7 @@ internal fun AdminAlertsTab(
 internal fun AdminReportsTab(
     reports: List<BrokenLinkReport>,
     onResolveReport: (report: BrokenLinkReport, newStreamUrl: String, onResult: (Boolean, String) -> Unit) -> Unit,
+    onDeleteReport: (report: BrokenLinkReport, onResult: (Boolean, String) -> Unit) -> Unit,
     onToast: (String) -> Unit
 ) {
     val openCount = remember(reports) { reports.count { !it.resolved } }
@@ -453,24 +701,42 @@ internal fun AdminReportsTab(
                                     )
                                 }
 
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (report.resolved) AdminPalette.Emerald.copy(alpha = 0.16f)
-                                    else AdminPalette.Crimson.copy(alpha = 0.18f),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (report.resolved) AdminPalette.Emerald.copy(alpha = 0.4f)
-                                        else AdminPalette.Crimson.copy(alpha = 0.5f)
-                                    )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
-                                    Text(
-                                        text = if (report.resolved) "RESOLVED" else "PENDING",
-                                        fontFamily = PlusJakartaFontFamily,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 9.sp,
-                                        color = if (report.resolved) AdminPalette.Emerald else Color(0xFFFCA5A5),
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
-                                    )
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = if (report.resolved) AdminPalette.Emerald.copy(alpha = 0.16f)
+                                        else AdminPalette.Crimson.copy(alpha = 0.18f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (report.resolved) AdminPalette.Emerald.copy(alpha = 0.4f)
+                                            else AdminPalette.Crimson.copy(alpha = 0.5f)
+                                        )
+                                    ) {
+                                        Text(
+                                            text = if (report.resolved) "RESOLVED" else "PENDING",
+                                            fontFamily = PlusJakartaFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 9.sp,
+                                            color = if (report.resolved) AdminPalette.Emerald else Color(0xFFFCA5A5),
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            onDeleteReport(report) { _, msg -> onToast(msg) }
+                                        },
+                                        modifier = Modifier.testTag("admin_delete_report_${report.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = "Delete report ${report.contentTitle}",
+                                            tint = Color(0xFFFCA5A5),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
                                 }
                             }
 
@@ -612,6 +878,7 @@ internal fun AdminAppUpdateTab(
         latestVersion: String,
         apkUrl: String,
         releaseNotes: String,
+        inviteLink: String,
         onResult: (Boolean, String) -> Unit
     ) -> Unit,
     onSaveTikTokSupport: (
@@ -621,10 +888,12 @@ internal fun AdminAppUpdateTab(
     ) -> Unit,
     onToast: (String) -> Unit
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     var latestVersion by remember {
         mutableStateOf(appUpdateConfig?.latestVersion?.ifBlank { com.example.BuildConfig.VERSION_NAME } ?: com.example.BuildConfig.VERSION_NAME)
     }
     var apkUrl by remember { mutableStateOf(appUpdateConfig?.downloadUrl.orEmpty()) }
+    var inviteLink by remember { mutableStateOf(appUpdateConfig?.inviteLink.orEmpty()) }
     var releaseNotes by remember {
         mutableStateOf(appUpdateConfig?.releaseNotes?.joinToString("\n").orEmpty())
     }
@@ -644,6 +913,7 @@ internal fun AdminAppUpdateTab(
         if (appUpdateConfig != null) {
             if (appUpdateConfig.latestVersion.isNotBlank()) latestVersion = appUpdateConfig.latestVersion
             if (appUpdateConfig.downloadUrl.isNotBlank()) apkUrl = appUpdateConfig.downloadUrl
+            if (appUpdateConfig.inviteLink.isNotBlank()) inviteLink = appUpdateConfig.inviteLink
             if (appUpdateConfig.releaseNotes.isNotEmpty()) {
                 releaseNotes = appUpdateConfig.releaseNotes.joinToString("\n")
             }
@@ -699,6 +969,77 @@ internal fun AdminAppUpdateTab(
                     testTag = "admin_ota_url"
                 )
                 AdminLabeledInput(
+                    label = "invite_link (Used by Share SanFlix-Pro in Profile)",
+                    value = inviteLink,
+                    onValueChange = { inviteLink = it },
+                    placeholder = "https://sanflix.pro/download or Telegram/Drive invite link",
+                    testTag = "admin_ota_invite_link"
+                )
+                if (inviteLink.isNotBlank()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Surface(
+                            onClick = {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("SanFlix-Pro Invite", inviteLink.trim()))
+                                onToast("Invite link copied to clipboard")
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = AdminPalette.Emerald.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AdminPalette.Emerald.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_ota_copy_invite_btn")
+                        ) {
+                            Text(
+                                text = "Copy Invite Link",
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = AdminPalette.Emerald,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(
+                                        Intent.EXTRA_TEXT,
+                                        "Watch HD Movies, Web Series & Live TV on SanFlix-Pro!\nDownload & Join: ${inviteLink.trim()}"
+                                    )
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Invite Link"))
+                                }.onFailure {
+                                    onToast("Unable to open share menu")
+                                }
+                            },
+                            shape = RoundedCornerShape(9.dp),
+                            color = AdminPalette.BlueAccent.copy(alpha = 0.16f),
+                            border = BorderStroke(1.dp, AdminPalette.BlueAccent.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("admin_ota_share_invite_btn")
+                        ) {
+                            Text(
+                                text = "Test Share",
+                                fontFamily = PlusJakartaFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 11.sp,
+                                color = Color(0xFFDBEAFE),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(vertical = 9.dp, horizontal = 10.dp)
+                            )
+                        }
+                    }
+                }
+                AdminLabeledInput(
                     label = "release_notes",
                     value = releaseNotes,
                     onValueChange = { releaseNotes = it },
@@ -718,7 +1059,7 @@ internal fun AdminAppUpdateTab(
                             return@AdminCrimsonButton
                         }
                         isSavingOta = true
-                        onPublishOtaRelease(latestVersion, apkUrl, releaseNotes) { _, msg ->
+                        onPublishOtaRelease(latestVersion, apkUrl, releaseNotes, inviteLink) { _, msg ->
                             isSavingOta = false
                             onToast(msg)
                         }

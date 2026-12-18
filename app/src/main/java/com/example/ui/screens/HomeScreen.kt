@@ -277,7 +277,33 @@ fun HomeScreen(
         }
     }
 
-    val oldIsGold = remember(standardMovies) { railBy("Old is gold") }
+    val standardMoviesOnly = remember(standardMovies) {
+        standardMovies.filter { !it.mediaFormat.equals("Show", ignoreCase = true) && it.episodeCount == 0 }
+            .ifEmpty { standardMovies }
+    }
+    val standardSeriesOnly = remember(standardMovies) {
+        standardMovies.filter {
+            it.mediaFormat.equals("Show", ignoreCase = true) ||
+                it.episodeCount > 0 ||
+                it.categoryRail.contains("Series", ignoreCase = true) ||
+                it.categoryRail.contains("Serial", ignoreCase = true)
+        }
+    }
+
+    fun movieRailBy(vararg keys: String): List<HomeMovieItem> = standardMoviesOnly.filter { item ->
+        keys.any { k -> item.categoryRail.contains(k, ignoreCase = true) }
+    }
+
+    val oldIsGold = remember(standardMovies) {
+        standardMovies.filter {
+            it.categoryRail.contains("Old is gold", ignoreCase = true) || it.releaseYear in 1950..2012
+        }
+    }
+    val latestReleases2025Plus = remember(standardMovies) {
+        standardMovies.filter { it.releaseYear >= 2025 }
+            .sortedByDescending { it.releaseYear }
+            .take(15)
+    }
     val recentlyAdded = remember(standardMovies) { standardMovies.take(15) }
     val personalizedFeed = remember(
         titles,
@@ -349,20 +375,24 @@ fun HomeScreen(
         return (elite + remainder).distinctBy { it.id }.take(10)
     }
 
-    val topGlobal = remember(standardMovies) { rankNetflixTop10(standardMovies) }
+    val topGlobal = remember(standardMoviesOnly) { rankNetflixTop10(standardMoviesOnly) }
 
-    val actionList = remember(standardMovies) { railBy("Action") }
-    val horrorList = remember(standardMovies) { railBy("Horror") }
-    val crimeList = remember(standardMovies) { railBy("Crime") }
-    val romanticList = remember(standardMovies) { railBy("Romantic", "Romance") }
-    val comedyList = remember(standardMovies) { railBy("Comedy") }
-    val dramaList = remember(standardMovies) { railBy("Drama") }
+    val actionList = remember(standardMoviesOnly) { movieRailBy("Action") }
+    val horrorList = remember(standardMoviesOnly) { movieRailBy("Horror") }
+    val crimeList = remember(standardMoviesOnly) { movieRailBy("Crime") }
+    val romanticList = remember(standardMoviesOnly) { movieRailBy("Romantic", "Romance") }
+    val comedyList = remember(standardMoviesOnly) { movieRailBy("Comedy") }
+    val dramaList = remember(standardMoviesOnly) { movieRailBy("Drama") }
     val bhojpuriList = remember(standardMovies) { railBy("Bhojpuri") }
-    val serialsList = remember(standardMovies) { railBy("Serial", "Indian TV") }
+    val serialsList = remember(standardSeriesOnly) {
+        standardSeriesOnly.filter {
+            it.categoryRail.contains("Serial", ignoreCase = true) ||
+                it.categoryRail.contains("Indian TV", ignoreCase = true)
+        }
+    }
     val animeList = remember(standardMovies) { railBy("Anime", "Animation") }
-    val sciFiList = remember(standardMovies) { railBy("Sci-Fi", "SciFi") }
-    val adventureList = remember(standardMovies) { railBy("Adventure") }
-    val tvShowsList = remember(standardMovies) { railBy("Show", "Series") }
+    val sciFiList = remember(standardMoviesOnly) { movieRailBy("Sci-Fi", "SciFi", "Adventure") }
+    val tvShowsList = remember(standardSeriesOnly) { standardSeriesOnly }
     val netflixList = remember(standardMovies) { railBy("Netflix") }
     val primeList = remember(standardMovies) { railBy("Prime Video", "Prime") }
     val jioHotstarList = remember(standardMovies) { railBy("JioHotstar", "Hotstar", "JioCinema") }
@@ -523,14 +553,6 @@ fun HomeScreen(
                             HomeEmptyCatalogCard()
                         }
                     }
-                    if (homeActresses.isNotEmpty()) {
-                        item(key = "rail_actresses") {
-                            ActressRailSection(
-                                actresses = homeActresses,
-                                textPrimary = textPrimary
-                            ) { name -> selectedCategory = "Actress: $name" }
-                        }
-                    }
                     if (sanFlixProMovies.isNotEmpty()) {
                         item(key = "rail_sanflix_pro") {
                             SanFlixProRailSection(
@@ -550,22 +572,44 @@ fun HomeScreen(
                             ) { selectedCategory = it }
                         }
                     }
-                    if (oldIsGold.isNotEmpty()) {
-                        item(key = "rail_old_is_gold") {
+                    if (homeActresses.isNotEmpty()) {
+                        item(key = "rail_actresses") {
+                            ActressRailSection(
+                                actresses = homeActresses,
+                                textPrimary = textPrimary
+                            ) { name -> selectedCategory = "Actress: $name" }
+                        }
+                    }
+                    if (topGlobal.isNotEmpty()) {
+                        item(key = "rail_top10_global") {
                             MovieRailSection(
-                                title = "Old is Gold",
-                                emoji = "🥇",
-                                accentColor = HomeDesignColors.Yellow600,
-                                movies = oldIsGold,
+                                title = "Top 10 Global Movies",
+                                emoji = "🌍",
+                                accentColor = HomeDesignColors.Yellow400,
+                                movies = topGlobal,
                                 myListIds = myListIds,
                                 textPrimary = textPrimary,
-                                onSeeAll = { selectedCategory = "Old is gold" },
+                                isTop10 = true,
                                 onMovieClick = handleMovieClick,
                                 onToggleMyList = handleToggleMyList
                             )
                         }
                     }
-                    if (recentlyAdded.isNotEmpty()) {
+                    if (latestReleases2025Plus.isNotEmpty()) {
+                        item(key = "rail_latest_2025_2026") {
+                            MovieRailSection(
+                                title = "New & Latest Releases (2025–2026)",
+                                emoji = "🆕",
+                                accentColor = HomeDesignColors.Blue500,
+                                movies = latestReleases2025Plus,
+                                myListIds = myListIds,
+                                textPrimary = textPrimary,
+                                onSeeAll = { selectedCategory = "Recent" },
+                                onMovieClick = handleMovieClick,
+                                onToggleMyList = handleToggleMyList
+                            )
+                        }
+                    } else if (recentlyAdded.isNotEmpty()) {
                         item(key = "rail_recently_added") {
                             MovieRailSection(
                                 title = "Recently Added",
@@ -595,6 +639,22 @@ fun HomeScreen(
                             )
                         }
                     }
+                    if (tvShowsList.isNotEmpty()) {
+                        item(key = "rail_web_series_hub") {
+                            MovieRailSection(
+                                title = "Web Series & TV Shows",
+                                emoji = "📺",
+                                accentColor = HomeDesignColors.Indigo500,
+                                subtitleBadge = "Binge-worthy seasons & episodes",
+                                movies = tvShowsList,
+                                myListIds = myListIds,
+                                textPrimary = textPrimary,
+                                onSeeAll = { selectedCategory = "Show" },
+                                onMovieClick = handleMovieClick,
+                                onToggleMyList = handleToggleMyList
+                            )
+                        }
+                    }
                     if (popularMovies.isNotEmpty()) {
                         item(key = "rail_popular") {
                             MovieRailSection(
@@ -602,20 +662,6 @@ fun HomeScreen(
                                 emoji = "🔥",
                                 accentColor = HomeDesignColors.Red500,
                                 movies = popularMovies,
-                                myListIds = myListIds,
-                                textPrimary = textPrimary,
-                                onMovieClick = handleMovieClick,
-                                onToggleMyList = handleToggleMyList
-                            )
-                        }
-                    }
-                    if (latestTrailers.isNotEmpty()) {
-                        item(key = "rail_trailers") {
-                            MovieRailSection(
-                                title = "Latest Trailers",
-                                emoji = "🎬",
-                                accentColor = HomeDesignColors.Sky500,
-                                movies = latestTrailers,
                                 myListIds = myListIds,
                                 textPrimary = textPrimary,
                                 onMovieClick = handleMovieClick,
@@ -639,28 +685,48 @@ fun HomeScreen(
                         }
                     }
 
-                    // Top 10 Numbered Rails
-                    if (topGlobal.isNotEmpty()) {
-                        item(key = "rail_top10_global") {
-                            MovieRailSection(
-                                title = "Top 10 Global Movies",
-                                emoji = "🌍",
-                                accentColor = HomeDesignColors.Yellow400,
-                                movies = topGlobal,
-                                myListIds = myListIds,
-                                textPrimary = textPrimary,
-                                isTop10 = true,
-                                onMovieClick = handleMovieClick,
-                                onToggleMyList = handleToggleMyList
-                            )
+                    // Cleanly Organized Movie Genres (Movies separated from Series)
+                    val movieGenreRails = listOf(
+                        Triple("Action Movies", "⚔️", HomeDesignColors.Orange500 to actionList),
+                        Triple("Drama Movies", "🎭", HomeDesignColors.Fuchsia500 to dramaList),
+                        Triple("Crime & Thrillers", "🔪", HomeDesignColors.Red800 to crimeList),
+                        Triple("Comedy Movies", "😂", HomeDesignColors.Yellow500 to comedyList),
+                        Triple("Horror Zone", "🧟", HomeDesignColors.TextZinc500 to horrorList),
+                        Triple("Romantic Nights", "🌹", HomeDesignColors.Pink500 to romanticList),
+                        Triple("Sci-Fi & Adventure", "👽", HomeDesignColors.Cyan500 to sciFiList),
+                        Triple("Bhojpuri Cinema", "💃", HomeDesignColors.Orange600 to bhojpuriList),
+                        Triple("Indian TV Serials", "📻", HomeDesignColors.Rose400 to serialsList),
+                        Triple("Anime Universe", "🎌", HomeDesignColors.Emerald500 to animeList),
+                        Triple("Old is Gold Classics", "🥇", HomeDesignColors.Yellow600 to oldIsGold)
+                    )
+                    movieGenreRails.forEach { (title, emoji, pair) ->
+                        if (pair.second.isNotEmpty()) {
+                            item(key = "genre_$title") {
+                                MovieRailSection(
+                                    title = title,
+                                    emoji = emoji,
+                                    accentColor = pair.first,
+                                    movies = pair.second,
+                                    myListIds = myListIds,
+                                    textPrimary = textPrimary,
+                                    onSeeAll = {
+                                        selectedCategory = when {
+                                            title.startsWith("Old is Gold") -> "Old is gold"
+                                            title.startsWith("Sci-Fi") -> "Sci-Fi"
+                                            else -> title.split(" ").first()
+                                        }
+                                    },
+                                    onMovieClick = handleMovieClick,
+                                    onToggleMyList = handleToggleMyList
+                                )
+                            }
                         }
                     }
+
                     val top10GenreRails = listOf(
                         Triple("Top 10 Action Movies", "💥", HomeDesignColors.Orange500 to rankNetflixTop10(actionList)),
                         Triple("Top 10 Horror Movies", "👻", HomeDesignColors.TextZinc500 to rankNetflixTop10(horrorList)),
-                        Triple("Top 10 Crime Movies", "🕵️", HomeDesignColors.Red800 to rankNetflixTop10(crimeList)),
-                        Triple("Top 10 Romantic Movies", "💖", HomeDesignColors.Pink500 to rankNetflixTop10(romanticList)),
-                        Triple("Top 10 Comedy Movies", "😂", HomeDesignColors.Yellow500 to rankNetflixTop10(comedyList))
+                        Triple("Top 10 Crime Movies", "🕵️", HomeDesignColors.Red800 to rankNetflixTop10(crimeList))
                     )
                     top10GenreRails.forEach { (title, emoji, pair) ->
                         if (pair.second.isNotEmpty()) {
@@ -681,21 +747,8 @@ fun HomeScreen(
                         }
                     }
 
-                    // Core Genre & Network Rails
-                    val genreRails = listOf(
-                        Triple("Action Hub", "⚔️", HomeDesignColors.Orange500 to actionList),
-                        Triple("Drama Emotions", "🎭", HomeDesignColors.Fuchsia500 to dramaList),
-                        Triple("Crime Thrillers", "🔪", HomeDesignColors.Red800 to crimeList),
-                        Triple("Comedy Central", "😂", HomeDesignColors.Yellow500 to comedyList),
-                        Triple("Bhojpuri Cinema", "💃", HomeDesignColors.Orange600 to bhojpuriList),
-                        Triple("Horror Zone", "🧟", HomeDesignColors.TextZinc500 to horrorList),
-                        Triple("Romantic Nights", "🌹", HomeDesignColors.Pink500 to romanticList),
-                        Triple("Indian TV Serials", "📺", HomeDesignColors.Rose400 to serialsList),
-                        Triple("Anime Universe", "🎌", HomeDesignColors.Emerald500 to animeList),
-                        Triple("Sci-Fi Space", "👽", HomeDesignColors.Cyan500 to sciFiList),
-                        Triple("Adventure Calling", "🗺️", HomeDesignColors.Green600 to adventureList),
-                        Triple("TV Shows Hub", "📺", HomeDesignColors.Indigo500 to tvShowsList),
-                        Triple("Anime TV Shows", "✏️", HomeDesignColors.Purple400 to animeList),
+                    // Streaming Platform Originals
+                    val networkRails = listOf(
                         Triple("Netflix Exclusives", "N", HomeDesignColors.Red600 to netflixList),
                         Triple("Prime Video", "P", HomeDesignColors.Sky500 to primeList),
                         Triple("JioHotstar Originals", "JH", HomeDesignColors.Blue500 to jioHotstarList),
@@ -709,9 +762,9 @@ fun HomeScreen(
                         Triple("YouTube Originals", "▶", HomeDesignColors.Red600 to youtubeList),
                         Triple("ULLU Web Series", "U", HomeDesignColors.Pink500 to ulluList)
                     )
-                    genreRails.forEach { (title, emoji, pair) ->
+                    networkRails.forEach { (title, emoji, pair) ->
                         if (pair.second.isNotEmpty()) {
-                            item(key = "genre_$title") {
+                            item(key = "network_$title") {
                                 MovieRailSection(
                                     title = title,
                                     emoji = emoji,
@@ -732,6 +785,21 @@ fun HomeScreen(
                                     onToggleMyList = handleToggleMyList
                                 )
                             }
+                        }
+                    }
+
+                    if (latestTrailers.isNotEmpty()) {
+                        item(key = "rail_trailers") {
+                            MovieRailSection(
+                                title = "Latest Trailers",
+                                emoji = "🎬",
+                                accentColor = HomeDesignColors.Sky500,
+                                movies = latestTrailers,
+                                myListIds = myListIds,
+                                textPrimary = textPrimary,
+                                onMovieClick = handleMovieClick,
+                                onToggleMyList = handleToggleMyList
+                            )
                         }
                     }
                 }

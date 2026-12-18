@@ -1,13 +1,18 @@
 package com.example.ui.player
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -16,6 +21,10 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.Keep
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -24,8 +33,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.player.StreamLinkResolver
+import com.example.util.DownloadDispatchResult
+import com.example.util.SanFlixDownloadHelper
 import java.net.URLEncoder
 import java.util.Locale
 
@@ -50,6 +62,48 @@ private val BLOCKED_POPUP_AD_HOSTS = listOf(
     "clickadu.com",
     "ad-maven.com"
 )
+
+fun isYoutubeWebEmbedUrl(rawUrl: String): Boolean {
+    val host = runCatching { Uri.parse(StreamLinkResolver.sanitizeInputUrl(rawUrl)).host.orEmpty() }
+        .getOrDefault("")
+    return host.isNotBlank() && isYoutubeHost(host)
+}
+
+fun resolveExternalWebWatchUrl(rawUrl: String): String {
+    val safe = StreamLinkResolver.sanitizeInputUrl(rawUrl)
+    if (safe.isBlank()) return ""
+    val ytSpec = parseYoutubeEmbedSpec(safe)
+    return if (ytSpec != null) {
+        buildString {
+            append("https://www.youtube.com/watch?v=${ytSpec.videoId}")
+            ytSpec.startSeconds?.let { append("&t=${it}s") }
+        }
+    } else {
+        safe
+    }
+}
+
+fun openWebEmbedExternally(context: Context, rawUrl: String): Boolean {
+    val target = resolveExternalWebWatchUrl(rawUrl)
+    if (target.isBlank()) {
+        Toast.makeText(context, "Stream link is unavailable to open externally", Toast.LENGTH_SHORT).show()
+        return false
+    }
+    return runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(intent)
+        true
+    }.getOrElse {
+        Toast.makeText(
+            context,
+            "No YouTube app or browser found on this device",
+            Toast.LENGTH_SHORT
+        ).show()
+        false
+    }
+}
 
 private fun isYoutubeHost(host: String): Boolean {
     val h = host.lowercase(Locale.US)
@@ -107,7 +161,8 @@ private fun parseYoutubeEmbedSpec(rawUrl: String): YoutubeEmbedSpec? {
 
 /**
  * Builds a YouTube IFrame embed page that satisfies YouTube's API Client Identity
- * & Referer policy in Android WebViews (prevents "Video player configuration error • Error 153").
+ * & Referer policy in Android WebViews (prevents "Video player configuration error • Error 153")
+ * and hooks YouTube IFrame Player API `onError` events back into Compose.
  */
 private fun buildYoutubeWebEmbedHtml(
     spec: YoutubeEmbedSpec,
@@ -142,14 +197,47 @@ private fun buildYoutubeWebEmbedHtml(
         </head>
         <body>
             <iframe
+                id="sanflix-yt-frame"
                 src="$embedSrc"
                 allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
                 allowfullscreen
                 referrerpolicy="strict-origin-when-cross-origin">
             </iframe>
+            <script>
+                window.addEventListener('message', function(ev) {
+                    try {
+                        var data = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
+                        if (data && data.event === 'onError' && window.SanFlixYtBridge) {
+                            window.SanFlixYtBridge.onYoutubeEmbedError(Number(data.info || 0));
+                        }
+                    } catch (e) {}
+                });
+                function notifyReady() {
+                    var f = document.getElementById('sanflix-yt-frame');
+                    if (f && f.contentWindow) {
+                        f.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1 }), '*');
+                    }
+                }
+                window.addEventListener('load', function() {
+                    notifyReady();
+                    setTimeout(notifyReady, 1200);
+                });
+            </script>
         </body>
         </html>
     """.trimIndent()
+}
+
+@Keep
+private class YoutubeEmbedBridge(
+    private val onEmbedError: (Int) -> Unit
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+
+    @JavascriptInterface
+    fun onYoutubeEmbedError(code: Int) {
+        mainHandler.post { onEmbedError(code) }
+    }
 }
 
 private fun loadUrlIntoWebView(
@@ -198,17 +286,63 @@ fun WebEmbedVideoView(
     onError: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val safeUrl = remember(url) { StreamLinkResolver.sanitizeInputUrl(url) }
     val latestOnLoading by rememberUpdatedState(onLoadingChanged)
     val latestOnError by rememberUpdatedState(onError)
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var lastLoadedKey by remember { mutableStateOf("") }
+    var pendingWebDownload by remember {
+        mutableStateOf<Triple<String, Triple<String?, String?, String?>, String?>?>(null)
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val pending = pendingWebDownload
+        pendingWebDownload = null
+        if (granted && pending != null) {
+            val (dlUrl, meta, cookies) = pending
+            val (ua, disp, mime) = meta
+            when (
+                val dispatch = SanFlixDownloadHelper.enqueueWebViewDownload(
+                    context = context,
+                    url = dlUrl,
+                    userAgent = ua,
+                    contentDisposition = disp,
+                    mimetype = mime,
+                    cookieHeader = cookies
+                )
+            ) {
+                is DownloadDispatchResult.Enqueued -> {
+                    Toast.makeText(
+                        context,
+                        "Downloading ${dispatch.fileName} to Downloads",
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                is DownloadDispatchResult.OpenedExternal -> {
+                    Toast.makeText(context, dispatch.reason, Toast.LENGTH_SHORT).show()
+                }
+                is DownloadDispatchResult.Unavailable -> {
+                    Toast.makeText(context, dispatch.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        } else if (!granted) {
+            Toast.makeText(
+                context,
+                "Storage permission is required on Android 6-10 to download files.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.let { wv ->
                 try {
+                    wv.removeJavascriptInterface("SanFlixYtBridge")
                     wv.stopLoading()
                     wv.loadUrl("about:blank")
                     wv.onPause()
@@ -270,6 +404,59 @@ fun WebEmbedVideoView(
                     // Sec-CH-UA client hints (spoofing an outdated Chrome version triggers YouTube bot checks).
                 }
 
+                addJavascriptInterface(
+                    YoutubeEmbedBridge { code ->
+                        latestOnLoading(false)
+                        val detail = when (code) {
+                            101, 150 -> "YouTube owner disabled embedded playback (Code $code)."
+                            153 -> "YouTube player blocked embedded playback (Code 153)."
+                            100 -> "YouTube video was removed or marked private (Code 100)."
+                            else -> "YouTube embed playback was blocked (Code $code)."
+                        }
+                        latestOnError("$detail Tap 'Open in YouTube / Browser' below to watch directly.")
+                    },
+                    "SanFlixYtBridge"
+                )
+
+                setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
+                    val cookies = runCatching {
+                        CookieManager.getInstance().getCookie(downloadUrl)
+                    }.getOrNull()
+                    if (SanFlixDownloadHelper.needsLegacyStoragePermission(ctx)) {
+                        pendingWebDownload = Triple(
+                            downloadUrl,
+                            Triple(userAgent, contentDisposition, mimetype),
+                            cookies
+                        )
+                        storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                        return@setDownloadListener
+                    }
+                    when (
+                        val dispatch = SanFlixDownloadHelper.enqueueWebViewDownload(
+                            context = ctx,
+                            url = downloadUrl,
+                            userAgent = userAgent,
+                            contentDisposition = contentDisposition,
+                            mimetype = mimetype,
+                            cookieHeader = cookies
+                        )
+                    ) {
+                        is DownloadDispatchResult.Enqueued -> {
+                            Toast.makeText(
+                                ctx,
+                                "Downloading ${dispatch.fileName} to Downloads",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                        is DownloadDispatchResult.OpenedExternal -> {
+                            Toast.makeText(ctx, dispatch.reason, Toast.LENGTH_SHORT).show()
+                        }
+                        is DownloadDispatchResult.Unavailable -> {
+                            Toast.makeText(ctx, dispatch.message, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+
                 webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(
                         view: WebView?,
@@ -290,17 +477,9 @@ fun WebEmbedVideoView(
                         if (host.contains("accounts.google.com") ||
                             (isYoutubeHost(host) && target.contains("signin", ignoreCase = true))
                         ) {
-                            val ytSpec = parseYoutubeEmbedSpec(safeUrl)
-                            val externalTarget = if (ytSpec != null) {
-                                "https://www.youtube.com/watch?v=${ytSpec.videoId}"
-                            } else {
-                                safeUrl
-                            }
-                            runCatching {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(externalTarget)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                                ctx.startActivity(intent)
+                            val opened = openWebEmbedExternally(ctx, safeUrl)
+                            if (!opened) {
+                                latestOnError("YouTube requires sign-in on this IP, and no browser or YouTube app was found to open it.")
                             }
                             return true
                         }

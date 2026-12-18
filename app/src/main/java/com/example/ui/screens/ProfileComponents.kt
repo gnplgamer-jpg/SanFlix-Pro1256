@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
@@ -879,6 +882,7 @@ internal fun AppVersionReleaseSheet(
     val hasNewerRelease = isRemoteVersionNewer(latestVersion, currentVersion)
     val releaseNotes = appUpdateConfig?.releaseNotes.orEmpty()
     val downloadUrl = appUpdateConfig?.downloadUrl.orEmpty()
+    val inviteLink = appUpdateConfig?.inviteLink?.trim().orEmpty()
 
     var isDownloading by remember { mutableStateOf(false) }
     var progressPercent by remember { mutableStateOf(0) }
@@ -975,6 +979,70 @@ internal fun AppVersionReleaseSheet(
                             fontSize = 12.sp,
                             lineHeight = 18.sp,
                             color = ProfilePalette.Neutral300
+                        )
+                    }
+                }
+            }
+
+            if (inviteLink.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ProfilePalette.Emerald.copy(alpha = 0.12f))
+                        .border(1.dp, ProfilePalette.Emerald.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            runCatching {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                cm?.setPrimaryClip(ClipData.newPlainText("SanFlix-Pro Invite", inviteLink))
+                            }
+                            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(
+                                    Intent.EXTRA_TEXT,
+                                    "Watch HD Movies, Web Series & Live TV on SanFlix-Pro!\nDownload & Join: $inviteLink"
+                                )
+                            }
+                            runCatching {
+                                context.startActivity(Intent.createChooser(shareIntent, "Share SanFlix-Pro Invite"))
+                            }
+                            onActionFeedback("Invite link copied & ready to share")
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                        .testTag("ota_share_invite_button"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Official Invite Link",
+                            fontFamily = PlusJakartaFontFamily,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp,
+                            color = ProfilePalette.EmeraldLight
+                        )
+                        Text(
+                            text = inviteLink,
+                            fontFamily = PlusJakartaFontFamily,
+                            fontSize = 11.sp,
+                            color = ProfilePalette.Neutral300,
+                            maxLines = 1
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = ProfilePalette.Emerald
+                    ) {
+                        Text(
+                            text = "Share",
+                            fontFamily = PlusJakartaFontFamily,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 11.sp,
+                            color = Color.Black,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
                         )
                     }
                 }

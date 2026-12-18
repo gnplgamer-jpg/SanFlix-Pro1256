@@ -36,9 +36,14 @@ import com.example.notifications.ContentPublishNotificationEngine
 import com.example.notifications.NotificationTopicManager
 import com.example.notifications.PublishNotificationType
 import com.example.notifications.PublishableContentSnapshot
+import com.example.auth.isSanFlixAdmin
+import com.example.auth.resolveEffectiveEmail
 import com.example.ui.theme.SanFlixThemePreset
+import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
+import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -83,10 +88,31 @@ class SanFlixViewModel(
     }
 
     val isFirebaseConfigured: Boolean = repository.isConfigured
-    val isSignedIn: Boolean = currentUserId != null
-    val isAdminUser: Boolean = currentUserId != null &&
-        currentUserEmailVerified &&
-        currentUserEmail.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
+    val isSignedIn: Boolean
+        get() = currentUserId != null || runCatching { Firebase.auth.currentUser }.getOrNull() != null
+    val isAdminUser: Boolean
+        get() {
+            val liveUser = if (isFirebaseConfigured) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+            if (liveUser.isSanFlixAdmin()) return true
+            return currentUserId != null &&
+                currentUserEmail.equals(BOOTSTRAPPED_ADMIN_EMAIL, ignoreCase = true)
+        }
+
+    private fun activeSignedInEmail(): String? {
+        val liveEmail = if (isFirebaseConfigured) {
+            runCatching { Firebase.auth.currentUser }.getOrNull().resolveEffectiveEmail()
+        } else {
+            null
+        }
+        return liveEmail ?: currentUserEmail
+    }
+
+    private suspend fun ensureFreshAdminToken() {
+        if (!isFirebaseConfigured) return
+        runCatching {
+            Firebase.auth.currentUser?.getIdToken(false)?.await()
+        }
+    }
 
     private val tmdbRepository = TmdbRepository()
     private val trailerKeyCache = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -95,6 +121,7 @@ class SanFlixViewModel(
     private val localMyList = MutableStateFlow<List<MyListEntry>>(emptyList())
     private val localWatchHistory = MutableStateFlow<List<WatchHistoryEntry>>(emptyList())
     private val localReports = MutableStateFlow<List<BrokenLinkReport>>(emptyList())
+    private val _deletedReportIds = MutableStateFlow<Set<String>>(emptySet())
     private val _isCatalogLoaded = MutableStateFlow(false)
     val isCatalogLoaded: StateFlow<Boolean> = _isCatalogLoaded.asStateFlow()
 
@@ -284,20 +311,21 @@ class SanFlixViewModel(
         val pendingChannels = localCms.liveChannels.count { it.id.startsWith("local_") }
         FirebaseSyncStatus(
             firebaseConfigured = isFirebaseConfigured,
-            signedInEmail = currentUserEmail,
+            signedInEmail = activeSignedInEmail(),
             isAdminCloudConnected = isAdminUser && isFirebaseConfigured,
             cloudItemsCount = cloudMovies + cloudSeries + cloudLive,
             pendingLocalCount = pendingTitles + pendingChannels,
             isSyncing = syncPair.first,
-            lastSyncError = syncPair.second
+            lastSyncError = syncPair.second ?: repository.initError
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = FirebaseSyncStatus(
             firebaseConfigured = isFirebaseConfigured,
-            signedInEmail = currentUserEmail,
-            isAdminCloudConnected = isAdminUser && isFirebaseConfigured
+            signedInEmail = activeSignedInEmail(),
+            isAdminCloudConnected = isAdminUser && isFirebaseConfigured,
+            lastSyncError = repository.initError
         )
     )
 
@@ -368,7 +396,8 @@ class SanFlixViewModel(
                 download1080p = item.download1080p,
                 downloadHdr = item.downloadHdr,
                 matureRestricted = item.matureRestricted,
-                episodes = item.episodes
+                episodes = item.episodes,
+                languageLinks = item.languageLinks
             )
         }
         val channelItems = channels.map { ch ->
@@ -410,12 +439,17 @@ class SanFlixViewModel(
 
     val brokenLinkReports: StateFlow<List<BrokenLinkReport>> = combine(
         firestoreReportsFlow,
-        localReports
-    ) { remote, local ->
+        localReports,
+        _deletedReportIds,
+        localAdminCms.state
+    ) { remote, local, deletedIds, localCms ->
+        val allDeleted = deletedIds + localCms.deletedIds
         val merged = LinkedHashMap<String, BrokenLinkReport>()
-        for (item in remote) merged[item.id] = item
+        for (item in remote) {
+            if (item.id !in allDeleted) merged[item.id] = item
+        }
         for (item in local) {
-            if (!merged.containsKey(item.id)) merged[item.id] = item
+            if (item.id !in allDeleted && !merged.containsKey(item.id)) merged[item.id] = item
         }
         merged.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
     }.stateIn(
@@ -441,6 +475,40 @@ class SanFlixViewModel(
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = emptyList()
     )
+
+    // Live user profile document for signed-in user (receives Admin edits for name, Lite/HD mode, and block status)
+    val currentUserProfile: StateFlow<UserProfile?> = (
+        if (currentUserId != null && isFirebaseConfigured) {
+            repository.observeUserProfile(currentUserId)
+                .catch { err ->
+                    if (err is CancellationException) throw err
+                    emit(null)
+                }
+        } else {
+            flowOf(null)
+        }
+        ).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null
+    )
+
+    val effectiveUserDisplayName: StateFlow<String> = currentUserProfile
+        .map { profile -> profile?.displayName?.trim().orEmpty().ifBlank { currentUserDisplayName } }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = currentUserDisplayName
+        )
+
+    // Live blocked-account monitor for current signed-in non-admin user
+    val isCurrentUserBlocked: StateFlow<Boolean> = currentUserProfile
+        .map { profile -> profile?.blocked == true }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = false
+        )
 
     // Strictly 100% Admin-published Firestore actresses (ZERO auto-fetched TMDB fallback)
     private val firestoreActressesFlow = repository.observeActresses()
@@ -476,12 +544,17 @@ class SanFlixViewModel(
         localAdminCms.state,
         notificationExpiryClockFlow
     ) { remote, localCms, nowMs ->
+        val deleted = localCms.deletedIds
         val byId = LinkedHashMap<String, AdminNotificationItem>()
         for (item in remote) {
-            if (!item.isExpired(nowMs)) byId[item.id] = item
+            if (item.id !in deleted && item.eventKey !in deleted && !item.isExpired(nowMs)) {
+                byId[item.id] = item
+            }
         }
         for (item in localCms.notifications) {
-            if (!item.isExpired(nowMs) && !byId.containsKey(item.id)) byId[item.id] = item
+            if (item.id !in deleted && item.eventKey !in deleted && !item.isExpired(nowMs) && !byId.containsKey(item.id)) {
+                byId[item.id] = item
+            }
         }
         byId.values.sortedByDescending { it.createdAt?.toDate()?.time ?: 0L }
     }.stateIn(
@@ -612,17 +685,38 @@ class SanFlixViewModel(
         }
     }
 
+    @Volatile
+    private var lastLocalDataSaverWriteAt: Long = 0L
+
     private fun syncUserProfileToCloud(uid: String) {
         viewModelScope.launch {
             val prefs = runCatching { localPrefs.preferencesFlow.first() }
                 .getOrDefault(localPreferences.value)
-            repository.upsertUserProfile(
-                userId = uid,
-                displayName = currentUserDisplayName,
-                email = currentUserEmail.orEmpty(),
-                selectedTheme = prefs.selectedTheme.id,
-                dataSaverEnabled = prefs.dataSaverEnabled
-            )
+            val existing = repository.fetchUserProfile(uid)
+            if (existing != null) {
+                // Respect Admin-controlled displayName & HD/Lite mode stored in Firestore
+                if (existing.dataSaverEnabled != prefs.dataSaverEnabled) {
+                    localPrefs.setDataSaverEnabled(existing.dataSaverEnabled)
+                }
+            } else {
+                repository.upsertUserProfile(
+                    userId = uid,
+                    displayName = currentUserDisplayName,
+                    email = currentUserEmail.orEmpty(),
+                    selectedTheme = prefs.selectedTheme.id,
+                    dataSaverEnabled = prefs.dataSaverEnabled
+                )
+            }
+            // Continuously mirror live Admin-side mode toggles (HD <-> Lite) to this device
+            currentUserProfile.collect { remote ->
+                if (remote != null && (System.currentTimeMillis() - lastLocalDataSaverWriteAt) > 2_000L) {
+                    val localMode = runCatching { localPrefs.preferencesFlow.first().dataSaverEnabled }
+                        .getOrNull()
+                    if (localMode != null && remote.dataSaverEnabled != localMode) {
+                        localPrefs.setDataSaverEnabled(remote.dataSaverEnabled)
+                    }
+                }
+            }
         }
     }
 
@@ -634,9 +728,11 @@ class SanFlixViewModel(
         viewModelScope.launch {
             localPrefs.setSelectedTheme(preset)
             if (currentUserId != null) {
+                val activeName = currentUserProfile.value?.displayName?.ifBlank { currentUserDisplayName }
+                    ?: currentUserDisplayName
                 repository.upsertUserProfile(
                     userId = currentUserId,
-                    displayName = currentUserDisplayName,
+                    displayName = activeName,
                     email = currentUserEmail.orEmpty(),
                     selectedTheme = preset.id,
                     dataSaverEnabled = localPreferences.value.dataSaverEnabled
@@ -646,12 +742,15 @@ class SanFlixViewModel(
     }
 
     fun setDataSaverEnabled(enabled: Boolean) {
+        lastLocalDataSaverWriteAt = System.currentTimeMillis()
         viewModelScope.launch {
             localPrefs.setDataSaverEnabled(enabled)
             if (currentUserId != null) {
+                val activeName = currentUserProfile.value?.displayName?.ifBlank { currentUserDisplayName }
+                    ?: currentUserDisplayName
                 repository.upsertUserProfile(
                     userId = currentUserId,
-                    displayName = currentUserDisplayName,
+                    displayName = activeName,
                     email = currentUserEmail.orEmpty(),
                     selectedTheme = localPreferences.value.selectedTheme.id,
                     dataSaverEnabled = enabled
@@ -1137,11 +1236,13 @@ class SanFlixViewModel(
         latestVersion: String,
         apkUrl: String,
         releaseNotes: String,
+        inviteLink: String = "",
         onResult: (Boolean, String) -> Unit
     ) {
         viewModelScope.launch {
             val cleanVer = latestVersion.trim().removePrefix("v").removePrefix("V")
             val cleanUrl = apkUrl.trim()
+            val cleanInvite = inviteLink.trim()
             val notesList = releaseNotes.lines()
                 .map { it.trim().removePrefix("•").trim() }
                 .filter { it.isNotEmpty() }
@@ -1149,12 +1250,13 @@ class SanFlixViewModel(
                 AppUpdateConfig(
                     latestVersion = cleanVer,
                     downloadUrl = cleanUrl,
+                    inviteLink = cleanInvite,
                     releaseNotes = notesList,
                     updatedAt = Timestamp.now()
                 )
             )
             val syncedCloud = if (isAdminUser && isFirebaseConfigured) {
-                repository.publishOtaRelease(cleanVer, cleanUrl, releaseNotes).isSuccess
+                repository.publishOtaRelease(cleanVer, cleanUrl, releaseNotes, cleanInvite).isSuccess
             } else {
                 false
             }
@@ -1447,6 +1549,78 @@ class SanFlixViewModel(
         }
     }
 
+    fun deleteBrokenLinkReport(
+        report: BrokenLinkReport,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _deletedReportIds.value = _deletedReportIds.value + report.id
+            localReports.value = localReports.value.filterNot { it.id == report.id }
+            localAdminCms.markDeletedIds(report.id)
+            val syncedCloud = if (!report.id.startsWith("local_") && isAdminUser && isFirebaseConfigured) {
+                ensureFreshAdminToken()
+                repository.deleteBrokenLinkReport(report.id).isSuccess
+            } else {
+                false
+            }
+            onResult(
+                true,
+                if (syncedCloud) "Report deleted from Firebase" else "Report removed"
+            )
+        }
+    }
+
+    fun deleteNotification(
+        notification: AdminNotificationItem,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val targetId = notification.id.ifBlank { notification.eventKey }
+            val altKey = notification.eventKey
+            localAdminCms.deleteNotification(targetId, altKey)
+            val syncedCloud = if (!targetId.startsWith("local_") && isAdminUser && isFirebaseConfigured) {
+                ensureFreshAdminToken()
+                repository.deleteNotification(targetId).isSuccess
+            } else {
+                false
+            }
+            onResult(
+                true,
+                if (syncedCloud) "Notification deleted from Firebase" else "Notification removed"
+            )
+        }
+    }
+
+    fun updateAdminUserControls(
+        userId: String,
+        displayName: String,
+        blocked: Boolean,
+        dataSaverEnabled: Boolean,
+        onResult: (Boolean, String) -> Unit
+    ) {
+        viewModelScope.launch {
+            if (!isAdminUser || !isFirebaseConfigured) {
+                onResult(false, "Connect Admin Gmail to update users in Firebase")
+                return@launch
+            }
+            ensureFreshAdminToken()
+            repository.updateUserAdminControls(
+                userId = userId,
+                displayName = displayName,
+                blocked = blocked,
+                dataSaverEnabled = dataSaverEnabled
+            ).fold(
+                onSuccess = {
+                    val statusTag = if (blocked) "BLOCKED" else if (dataSaverEnabled) "Lite Mode" else "HD Mode"
+                    onResult(true, "Updated user ($statusTag)")
+                },
+                onFailure = { err ->
+                    onResult(false, err.message ?: "Failed to update user")
+                }
+            )
+        }
+    }
+
     fun publishContentPackage(
         pkg: AdminContentPackage,
         onResult: (Boolean, String) -> Unit
@@ -1472,6 +1646,7 @@ class SanFlixViewModel(
             var cloudDocId: String? = null
             var cloudFailureReason: String? = null
             if (isAdminUser && isFirebaseConfigured) {
+                ensureFreshAdminToken()
                 val cloudResult = repository.publishContentPackage(pkg)
                 cloudResult.fold(
                     onSuccess = { docId ->
@@ -1617,6 +1792,7 @@ class SanFlixViewModel(
             }
             if (_isSyncingCloud.value) return@launch
             _isSyncingCloud.value = true
+            ensureFreshAdminToken()
 
             var syncedCount = 0
             var failedCount = 0
@@ -1657,7 +1833,8 @@ class SanFlixViewModel(
                     isFeatured = item.featuredHero,
                     isLive = item.isLive,
                     published = item.published,
-                    episodes = item.episodes
+                    episodes = item.episodes,
+                    languageLinks = item.languageLinks
                 )
                 repository.publishContentPackage(pkg).fold(
                     onSuccess = { cloudId ->
@@ -1697,6 +1874,13 @@ class SanFlixViewModel(
                         if (firstError == null) firstError = err.message
                     }
                 )
+            }
+
+            // Also sync any local-only popular networks customization to Firebase Cloud
+            snapshot.popularNetworks?.takeIf { it.isNotEmpty() }?.let { localNets ->
+                repository.savePopularNetworks(localNets).onFailure { err ->
+                    if (firstError == null) firstError = err.message
+                }
             }
 
             _isSyncingCloud.value = false

@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -21,6 +22,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -120,6 +122,7 @@ import com.example.data.model.isAdminPremiumContent
 import com.example.data.model.isAdult18Plus
 import com.example.data.model.WatchHistoryEntry
 import com.example.ui.components.parseHexColor
+import com.example.util.rememberLiveChannelPreviewFrames
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -196,6 +199,7 @@ internal data class HomeLiveChannelItem(
     val name: String,
     val category: String,
     val logoUrl: String,
+    val bannerUrl: String = "",
     val streamUrl: String,
     val nowPlaying: String,
     val region: String = "Global",
@@ -336,6 +340,7 @@ internal fun LiveChannel.toHomeLiveChannelItem(): HomeLiveChannelItem = HomeLive
     name = name,
     category = category.ifBlank { "Live" },
     logoUrl = logoUrl,
+    bannerUrl = bannerUrl,
     streamUrl = streamUrl,
     nowPlaying = currentProgram.ifBlank { "$name Live Broadcast" },
     region = region.ifBlank { "Global" },
@@ -1193,6 +1198,13 @@ internal fun LiveTvRailSection(
 
     val pulseAlpha = rememberHomePulseAlpha(disabled = isLiteMode)
     var previewChannelId by remember { mutableStateOf<String?>(null) }
+    val channelStreamPairs = remember(verifiedChannels) {
+        verifiedChannels.map { it.id to it.streamUrl }
+    }
+    val liveFrames = rememberLiveChannelPreviewFrames(
+        channels = channelStreamPairs,
+        enabled = !isLiteMode
+    )
 
     Column(Modifier.fillMaxWidth()) {
         Row(
@@ -1216,20 +1228,42 @@ internal fun LiveTvRailSection(
                 )
                 Text("Trending Live TV", color = textPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(HomeDesignColors.Red600.copy(alpha = 0.2f))
-                    .border(1.dp, HomeDesignColors.Red500.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Text(
-                    text = "${verifiedChannels.size} LIVE",
-                    color = HomeDesignColors.Red500,
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.6.sp
-                )
+                if (!isLiteMode && liveFrames.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF10B981).copy(alpha = 0.16f))
+                            .border(1.dp, Color(0xFF10B981).copy(alpha = 0.42f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "LIVE PREVIEW",
+                            color = Color(0xFF6EE7B7),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.5.sp
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(HomeDesignColors.Red600.copy(alpha = 0.2f))
+                        .border(1.dp, HomeDesignColors.Red500.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${verifiedChannels.size} LIVE",
+                        color = HomeDesignColors.Red500,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.6.sp
+                    )
+                }
             }
         }
         Spacer(Modifier.height(10.dp))
@@ -1240,6 +1274,8 @@ internal fun LiveTvRailSection(
             items(verifiedChannels, key = { it.id }) { channel ->
                 val showNowPlaying = previewChannelId == channel.id
                 val accent = parseHexColor(channel.accentHex, HomeDesignColors.Red600)
+                val liveFrame = liveFrames[channel.id]
+                val hasBackdropVisual = liveFrame != null || channel.bannerUrl.isNotBlank()
                 val hdLabel = remember(channel.qualityBadge) {
                     val q = channel.qualityBadge.uppercase()
                     when {
@@ -1272,7 +1308,7 @@ internal fun LiveTvRailSection(
                         .padding(10.dp)
                 ) {
                     Column(Modifier.fillMaxWidth()) {
-                        // Crisp 16:9 OTT Broadcast Stage with Official Channel Logo
+                        // Crisp 16:9 OTT Broadcast Stage with Live Video Frame Preview + Corner Channel Logo
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1289,22 +1325,87 @@ internal fun LiveTvRailSection(
                                 )
                                 .border(1.dp, accent.copy(alpha = 0.34f), RoundedCornerShape(11.dp))
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .fillMaxWidth(0.72f)
-                                    .height(48.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White.copy(alpha = 0.96f))
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                HomeAsyncImage(
-                                    url = channel.logoUrl,
-                                    contentDescription = "${channel.name} official logo",
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Fit
+                            if (liveFrame != null) {
+                                Crossfade(
+                                    targetState = liveFrame,
+                                    animationSpec = tween(420),
+                                    label = "live_tv_frame_${channel.id}"
+                                ) { bmp ->
+                                    Image(
+                                        bitmap = bmp,
+                                        contentDescription = "${channel.name} live preview",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Crop
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color.Black.copy(alpha = 0.28f),
+                                                0.55f to Color.Transparent,
+                                                1f to Color.Black.copy(alpha = 0.72f)
+                                            )
+                                        )
                                 )
+                            } else if (channel.bannerUrl.isNotBlank()) {
+                                HomeAsyncImage(
+                                    url = channel.bannerUrl,
+                                    contentDescription = "${channel.name} broadcast backdrop",
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = ContentScale.Crop
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                0f to Color.Black.copy(alpha = 0.25f),
+                                                1f to Color.Black.copy(alpha = 0.68f)
+                                            )
+                                        )
+                                )
+                            }
+
+                            if (hasBackdropVisual) {
+                                // Compact corner official channel logo badge when live video frame is active
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .padding(6.dp)
+                                        .width(56.dp)
+                                        .height(26.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(Color.White.copy(alpha = 0.94f))
+                                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    HomeAsyncImage(
+                                        url = channel.logoUrl,
+                                        contentDescription = "${channel.name} official logo",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .fillMaxWidth(0.72f)
+                                        .height(48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color.White.copy(alpha = 0.96f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    HomeAsyncImage(
+                                        url = channel.logoUrl,
+                                        contentDescription = "${channel.name} official logo",
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentScale = ContentScale.Fit
+                                    )
+                                }
                             }
 
                             // Pulsing LIVE badge top-left

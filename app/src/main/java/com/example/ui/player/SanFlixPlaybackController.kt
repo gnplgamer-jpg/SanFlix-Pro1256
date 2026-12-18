@@ -67,10 +67,10 @@ enum class PlayerResizeMode(
 }
 
 enum class VideoQualityOption(val label: String, val maxWidth: Int, val maxHeight: Int) {
-    AUTO("Auto (Adaptive)", Int.MAX_VALUE, Int.MAX_VALUE),
+    AUTO("Auto (Network Adaptive)", Int.MAX_VALUE, Int.MAX_VALUE),
     P1080("1080p Full HD", 1920, 1080),
     P720("720p HD", 1280, 720),
-    P480("480p Data Saver", 854, 480)
+    P480("480p SD / Data Saver", 854, 480)
 }
 
 /**
@@ -167,8 +167,25 @@ class SanFlixPlaybackController(
     var isCodecUnsupportedError by mutableStateOf(false)
         private set
 
+    var activeLanguageStream by mutableStateOf("")
+        private set
+
     val activeServerOption: com.example.player.PlaybackServerOption?
         get() = serverOptions.getOrNull(activeServerIndex)
+
+    fun availableLanguageStreams(): Map<String, String> {
+        val req = activeRequest ?: return emptyMap()
+        val combined = LinkedHashMap<String, String>()
+        req.languageLinks.forEach { (lang, url) ->
+            if (lang.isNotBlank() && url.isNotBlank()) combined[lang.trim()] = url.trim()
+        }
+        req.catalogTitle?.languageLinks?.forEach { (lang, url) ->
+            if (lang.isNotBlank() && url.isNotBlank() && !combined.containsKey(lang.trim())) {
+                combined[lang.trim()] = url.trim()
+            }
+        }
+        return combined
+    }
 
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var positionTickerJob: Job? = null
@@ -219,6 +236,14 @@ class SanFlixPlaybackController(
         selectedQuality = if (dataSaverEnabled) VideoQualityOption.P480 else VideoQualityOption.AUTO
         playbackSpeed = 1.0f
         ultraBoostActive = startUltraBoost
+        val combinedLangs = buildMap {
+            putAll(request.languageLinks)
+            request.catalogTitle?.languageLinks?.forEach { (k, v) -> putIfAbsent(k, v) }
+        }
+        activeLanguageStream = combinedLangs.entries
+            .firstOrNull { it.value.trim() == request.streamUrl.trim() }?.key
+            ?: request.catalogTitle?.language?.takeIf { it.isNotBlank() }
+            ?: "Original"
 
         if (candidates.isEmpty()) {
             isWebEmbedMode = false
@@ -242,6 +267,32 @@ class SanFlixPlaybackController(
         failoverNotice = "Switched to ${serverOptions[index].label} (${serverOptions[index].badgeLabel})"
         loadServerAtIndex(
             index = index,
+            autoPlay = true,
+            resumePosMs = resumePos
+        )
+    }
+
+    fun switchLanguageStream(language: String, rawUrl: String) {
+        val req = activeRequest ?: return
+        val cleanUrl = com.example.player.StreamLinkResolver.sanitizeInputUrl(rawUrl)
+        if (cleanUrl.isBlank()) return
+        val resumePos = if (req.liveStream || isWebEmbedMode) 0L else currentPositionMs
+        val updatedReq = req.copy(
+            streamUrl = cleanUrl,
+            startPositionMs = resumePos,
+            languageLinks = availableLanguageStreams()
+        )
+        val candidates = com.example.player.StreamLinkResolver.buildServerOptions(updatedReq)
+        if (candidates.isEmpty()) return
+        activeRequest = updatedReq
+        activeLanguageStream = language
+        triedServerIndices.clear()
+        triedWebEmbedFallbackIndices.clear()
+        serverOptions = candidates
+        activeServerIndex = 0
+        failoverNotice = "Switched video language to $language"
+        loadServerAtIndex(
+            index = 0,
             autoPlay = true,
             resumePosMs = resumePos
         )
@@ -558,11 +609,45 @@ class SanFlixPlaybackController(
 
     fun setQuality(option: VideoQualityOption) {
         selectedQuality = option
-        val p = exoPlayer ?: return
-        p.trackSelectionParameters = p.trackSelectionParameters
-            .buildUpon()
-            .setMaxVideoSize(option.maxWidth, option.maxHeight)
-            .build()
+        val p = exoPlayer
+        if (p != null) {
+            p.trackSelectionParameters = p.trackSelectionParameters
+                .buildUpon()
+                .setMaxVideoSize(option.maxWidth, option.maxHeight)
+                .build()
+        }
+
+        // If dedicated multi-quality direct servers exist (1080p/720p/480p), also switch to matching stream
+        val req = activeRequest ?: return
+        if (req.liveStream || serverOptions.size <= 1) return
+
+        val videoFormatsCount = p?.currentTracks?.groups
+            ?.filter { it.type == C.TRACK_TYPE_VIDEO }
+            ?.sumOf { it.length } ?: 0
+
+        if (videoFormatsCount <= 1) {
+            val targetIdx = when (option) {
+                VideoQualityOption.P1080 -> serverOptions.indexOfFirst {
+                    it.label.contains("1080p", ignoreCase = true) || it.label.contains("4K HDR", ignoreCase = true)
+                }
+                VideoQualityOption.P720 -> serverOptions.indexOfFirst {
+                    it.label.contains("720p", ignoreCase = true)
+                }
+                VideoQualityOption.P480 -> serverOptions.indexOfFirst {
+                    it.label.contains("480p", ignoreCase = true)
+                }
+                VideoQualityOption.AUTO -> if (activeServerOption?.label?.contains("Direct", ignoreCase = true) == true) 0 else -1
+            }
+            if (targetIdx in serverOptions.indices && targetIdx != activeServerIndex) {
+                val resumePos = if (isWebEmbedMode) 0L else currentPositionMs
+                failoverNotice = "Quality switched to ${option.label}"
+                loadServerAtIndex(
+                    index = targetIdx,
+                    autoPlay = true,
+                    resumePosMs = resumePos
+                )
+            }
+        }
     }
 
     fun setSpeed(speed: Float) {
@@ -781,6 +866,7 @@ class SanFlixPlaybackController(
         activeServerIndex = 0
         failoverNotice = null
         isCodecUnsupportedError = false
+        activeLanguageStream = ""
         triedServerIndices.clear()
         triedWebEmbedFallbackIndices.clear()
         SanFlixAudioService.stop(appContext)
